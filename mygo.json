@@ -1,0 +1,10 @@
+{
+  "name": "FishLauncher",
+  "identifier": "xyz.bridgefish.fishlauncher",
+  "version": "1.0.0",
+  "out": "build",
+  "i18n": { "dir": "locales", "source": "zh-Hans" },
+  "ios": { "minimumSystemVersion": "17.0" },
+  "android": { "minSdk": 26 },
+  "macos": { "infoPlist": { "LSUIElement": true } }
+}

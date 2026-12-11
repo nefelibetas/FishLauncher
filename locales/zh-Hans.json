@@ -1,0 +1,19 @@
+{
+	"@@locale": "zh-Hans",
+	"search": "搜索",
+	"@search": {
+		"description": "Placeholder of the launcher's search field."
+	},
+	"open": "打开",
+	"@open": {
+		"description": "Tray menu item that shows the launcher."
+	},
+	"settings": "设置",
+	"@settings": {
+		"description": "Tray menu item that opens the settings."
+	},
+	"modeApps": "搜索应用",
+	"modeFiles": "搜索文件",
+	"modeWeb": "搜索网页",
+	"ModeClipborad": "搜索剪切板"
+}

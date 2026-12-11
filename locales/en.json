@@ -1,0 +1,10 @@
+{
+	"@@locale": "en",
+	"search": "Search",
+	"open": "Open",
+	"settings": "Settings",
+	"modeApps": "ApplicationSearch",
+	"modeFiles": "FileSearch",
+	"modeWeb": "WebSearch",
+	"ModeClipborad": "ClipboradSearch"
+}
