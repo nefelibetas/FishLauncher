@@ -39,5 +39,17 @@
 	"bookmarks": "书签",
 	"@bookmarks": {
 		"description": "ContentPane 的动作项：打开书签列表。"
+	},
+	"controlPanel": "控制面板",
+	"@controlPanel": {
+		"description": "ContentPane 的系统动作：打开 Windows 控制面板。"
+	},
+	"taskManager": "任务管理器",
+	"@taskManager": {
+		"description": "ContentPane 的系统动作：打开任务管理器。"
+	},
+	"windowsSettings": "Windows 设置",
+	"@windowsSettings": {
+		"description": "ContentPane 的系统动作：打开 Windows 设置。"
 	}
 }

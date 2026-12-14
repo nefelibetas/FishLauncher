@@ -12,5 +12,8 @@
 	"modeWeb": "WebSearch",
 	"modeClipboard": "ClipboardSearch",
 	"addBookmark": "Add Bookmark",
-	"bookmarks": "Bookmarks"
+	"bookmarks": "Bookmarks",
+	"controlPanel": "Control Panel",
+	"taskManager": "Task Manager",
+	"windowsSettings": "Windows Settings"
 }

@@ -39,7 +39,8 @@ type FishLauncher struct {
 	// SearchMode非默认，Query非空字符串 -> InputPane同上，ContentPane显示搜索结果
 	Query      *ui.Signal[string]
 	SearchMode *ui.Signal[launcher.SearchMode]
-	// 默认搜索状态 + Query空字符串 时ContentPane显示的可选应用，当前有：AllModes(渲染时除去默认)、添加书签、书签
+	// 默认搜索状态 + Query空字符串 时 ContentPane 显示的动作项：除默认模式外
+	// 的搜索模式、添加书签，以及 Windows 上的系统动作。
 	Actions *ui.Signal[[]launcher.ContentItem]
 	// 搜索结果
 	Results *ui.Signal[[]launcher.ContentItem]
@@ -227,20 +228,35 @@ func (launcher *FishLauncher) activateSelected() {
 	launcher.contentPane.ActivateSelected()
 }
 
-// activateItem 启动选中的应用。应用列表之外的动作项暂时不处理。
-func (launcher *FishLauncher) activateItem(item launcher.ContentItem) {
+// activateItem 启动选中的应用，或执行动作项对应的系统动作。
+func (l *FishLauncher) activateItem(item launcher.ContentItem) {
 	// 点击行会让列表拿到焦点；处理完把焦点还给搜索框，继续输入。
 	defer func() {
-		if launcher.inputPane != nil {
-			launcher.inputPane.Focus()
+		if l.inputPane != nil {
+			l.inputPane.Focus()
 		}
 	}()
-	app, ok := launcher.Apps.App(item.Id)
+	// 系统动作不是应用，先按 ID 分发；打开前同样先隐藏面板。
+	switch item.Id {
+	case launcher.ActionControlPanel:
+		l.hide()
+		openSystemTool("control.exe")
+		return
+	case launcher.ActionTaskManager:
+		l.hide()
+		openSystemTool("taskmgr.exe")
+		return
+	case launcher.ActionSettings:
+		l.hide()
+		openSystemSettings("ms-settings:")
+		return
+	}
+	app, ok := l.Apps.App(item.Id)
 	if !ok {
 		return
 	}
 	// 先隐藏面板，把键盘焦点还给原来的应用，再启动。
-	launcher.hide()
+	l.hide()
 	if err := mygo.Shell.LaunchApp(app); err != nil {
 		log.Print("launch app: ", err)
 	}

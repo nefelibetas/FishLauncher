@@ -225,3 +225,51 @@ func Bookmarks() string {
 func (msgs Messages) Bookmarks() string {
 	return Catalog.Format(msgs.locale, "bookmarks", nil)
 }
+
+// ControlPanel says "控制面板"
+// in the language the app shows.
+//
+// ContentPane 的系统动作：打开 Windows 控制面板。
+func ControlPanel() string {
+	return i18n.Say(func(l string) string { return In(l).ControlPanel() })
+}
+
+// ControlPanel says "控制面板"
+// in the language of msgs.
+//
+// ContentPane 的系统动作：打开 Windows 控制面板。
+func (msgs Messages) ControlPanel() string {
+	return Catalog.Format(msgs.locale, "controlPanel", nil)
+}
+
+// TaskManager says "任务管理器"
+// in the language the app shows.
+//
+// ContentPane 的系统动作：打开任务管理器。
+func TaskManager() string {
+	return i18n.Say(func(l string) string { return In(l).TaskManager() })
+}
+
+// TaskManager says "任务管理器"
+// in the language of msgs.
+//
+// ContentPane 的系统动作：打开任务管理器。
+func (msgs Messages) TaskManager() string {
+	return Catalog.Format(msgs.locale, "taskManager", nil)
+}
+
+// WindowsSettings says "Windows 设置"
+// in the language the app shows.
+//
+// ContentPane 的系统动作：打开 Windows 设置。
+func WindowsSettings() string {
+	return i18n.Say(func(l string) string { return In(l).WindowsSettings() })
+}
+
+// WindowsSettings says "Windows 设置"
+// in the language of msgs.
+//
+// ContentPane 的系统动作：打开 Windows 设置。
+func (msgs Messages) WindowsSettings() string {
+	return Catalog.Format(msgs.locale, "windowsSettings", nil)
+}

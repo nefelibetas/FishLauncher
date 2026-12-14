@@ -8,6 +8,13 @@ const (
 	ActionAddBookmark ItemId = "action:add-bookmark"
 	// ActionBookmarks 是“书签”动作。
 	ActionBookmarks ItemId = "action:bookmarks"
+
+	// ActionControlPanel 打开 Windows 控制面板。
+	ActionControlPanel ItemId = "action:control-panel"
+	// ActionTaskManager 打开任务管理器。
+	ActionTaskManager ItemId = "action:task-manager"
+	// ActionSettings 打开 Windows 设置。
+	ActionSettings ItemId = "action:settings"
 )
 
 // ActionModeId 返回切换到 mode 搜索模式的动作项 ID。
