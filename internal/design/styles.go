@@ -56,6 +56,10 @@ var (
 		style.Radius(RadiusMedium),
 		style.Hover(style.Background(SurfaceHover)),
 	)
+	// RowSelected 是键盘选中的行，盖在普通行之上。
+	RowSelected = style.Of(
+		style.Background(SurfacePressed),
+	)
 	// RowIcon 是列表行左侧的图标。
 	RowIcon = style.Of(
 		style.Width(IconRow),

@@ -9,7 +9,8 @@ import (
 // ActionItems 返回默认搜索模式、Query 为空时 ContentPane 展示的动作项：
 // 除默认模式外的搜索模式、添加书签和书签。默认模式本身不列出。
 //
-// 名字取当前语言，语言切换后要重新调用。
+// 名字取当前语言，语言切换后要重新调用。动作项没有大小和更新时间，
+// Size 统一为 -1（未知），列表不显示右侧信息。
 func ActionItems() []ContentItem {
 	items := make([]ContentItem, 0, len(AllModes)+1)
 	for _, mode := range AllModes {
@@ -30,13 +31,6 @@ func ActionItems() []ContentItem {
 			Icon:      icons.BookmarkPlus,
 			IconColor: design.Success,
 			Name:      locales.AddBookmark(),
-			Size:      -1,
-		},
-		ContentItem{
-			Id:        ActionBookmarks,
-			Icon:      icons.Bookmark,
-			IconColor: design.Warning,
-			Name:      locales.Bookmarks(),
 			Size:      -1,
 		},
 	)

@@ -65,7 +65,7 @@ func NewLauncher() *FishLauncher {
 		Selected:    selected,
 		Loading:     loading,
 		inputPane:   pages.NewInputPane(query, searchMode),
-		contentPane: pages.NewContentPane(query, searchMode, actions, results),
+		contentPane: pages.NewContentPane(query, searchMode, actions, results, selected),
 	}
 	launcher.Hide = func() { launcher.Panel.Hide() }
 	return launcher
@@ -79,7 +79,8 @@ func (launcher *FishLauncher) View() {
 	})
 }
 
-// buildActionItems 返回当前语言的动作项：默认模式、Query 为空时展示。
+// buildActionItems 按当前语言生成动作项。它是一个函数而不是变量，因为
+// 语言切换后需要重新生成。
 func buildActionItems() []launcher.ContentItem {
 	return launcher.ActionItems()
 }
@@ -152,6 +153,7 @@ func (launcher *FishLauncher) Ready() {
 	})
 	launcher.Panel.OnBlur(launcher.hideOnBlur)
 	mygo.GlobalShortcut.Register(defaultShortcut, launcher.Toggle)
+	// 窗口就绪后语言已经确定，这时才生成动作项；之后随语言切换重建。
 	launcher.Actions.Set(buildActionItems())
 	mygo.App.OnLocaleChanged(func(string) { launcher.Actions.Set(buildActionItems()) })
 	launcher.setUpTray()

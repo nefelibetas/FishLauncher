@@ -42,10 +42,11 @@ var (
 	Text      = style.Palette.Text
 	TextMuted = style.Palette.TextMuted
 
-	Background   = style.Palette.Background
-	Surface      = style.Palette.Surface
-	SurfaceHover = style.Palette.SurfaceHover
-	Border       = style.Palette.Border
+	Background     = style.Palette.Background
+	Surface        = style.Palette.Surface
+	SurfaceHover   = style.Palette.SurfaceHover
+	SurfacePressed = style.Palette.SurfacePressed
+	Border         = style.Palette.Border
 
 	Accent  = style.Palette.Accent
 	Success = style.Palette.Success

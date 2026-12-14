@@ -23,6 +23,8 @@ func NewInputPane(query *ui.Signal[string], searchMode *ui.Signal[launcher.Searc
 	}
 }
 
+// View 是搜索栏：左侧是返回箭头（非默认模式时）与模式图标，右侧是输入框。
+// 输入框始终保持焦点，↑/↓ 由 ContentPane 的窗口快捷键处理。
 func (inputPane *InputPane) View() ui.Element {
 	return ui.Row().
 		Style(design.SearchBar).
@@ -53,6 +55,7 @@ func (inputPane *InputPane) modeIcon() *ui.SVG {
 	return launcher.ModeIcon(inputPane.searchMode.Get())
 }
 
+// Focus 把键盘焦点交给搜索输入框。
 func (inputpane *InputPane) Focus() {
 	inputpane.input.Focus()
 }
