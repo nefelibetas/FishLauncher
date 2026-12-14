@@ -103,6 +103,9 @@ func (contentPane *ContentPane) View() ui.Element {
 				Select(contentPane.selected).
 				OnActivate(contentPane.activateItem).
 				RowLabel(func(item launcher.ContentItem) string { return item.Name }).
+				// SelectionColor 会重建行的样式，必须先于 RowStyle：否则
+				// 它会把 design.Row 丢掉，行方向等布局属性一起丢失。
+				SelectionColor(design.RowSelected).
 				RowStyle(design.Row).
 				Style(style.Grow(1), style.Gap(design.SpaceXS))
 			// 内容超出时一直显示滚动条，方便看出当前浏览位置。

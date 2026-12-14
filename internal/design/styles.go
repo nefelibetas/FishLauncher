@@ -3,11 +3,13 @@ package design
 import "github.com/egoist/mygo/style"
 
 var (
-	// Page 是窗口根布局：填满窗口，左右留出页面边距。
+	// Page 是窗口根布局：填满窗口，左右留出页面边距。背景只铺
+	// PanelOpacity 的不透明度，让亚克力材质透出来；文本不受影响。
 	Page = style.Of(
 		style.Width(style.Fill),
 		style.Height(style.Fill),
 		style.Padding(0, SpaceSM),
+		style.Background(PanelTint),
 	)
 
 	// SearchBar 是搜索框所在的行。
@@ -110,7 +112,8 @@ var (
 		style.Padding(SpaceSM, SpaceMD),
 		style.MinHeight(RowMinHeight),
 		style.Radius(RadiusMedium),
-		style.Hover(style.Background(SurfaceHover)),
+		style.Hover(style.Background(RowHover)),
+		style.Focused(style.Background(RowHover)),
 	)
 	// EmptyState 是空列表或加载中的提示：图标在上、文本在下，居中。
 	EmptyState = style.Of(

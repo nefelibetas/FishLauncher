@@ -12,6 +12,7 @@ import (
 	"fishlauncher/internal/pages"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -100,6 +101,15 @@ func (l *FishLauncher) View() {
 		func() launcher.SearchMode { return l.SearchMode.Get() },
 		l.Results,
 	)
+	// 亚克力材质只从透明的根元素后面透出；没有材质时保留主题背景。
+	c := ui.Current()
+	vibrant := c.Vibrancy()
+	c.Root().Style(style.Dynamic(func() style.Attr {
+		if vibrant.Get() {
+			return style.Background(style.Transparent)
+		}
+		return style.Attr{}
+	}))
 	ui.Column().Style(design.Page).Children(func() {
 		l.inputPane.View()
 		components.HorizontalSpacer()

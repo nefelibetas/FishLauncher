@@ -37,6 +37,9 @@ const (
 	RadiusMedium = 8
 )
 
+// PanelOpacity 是亚克力面板上背景层的透明度；文本与图标保持不透明。
+const PanelOpacity = 0.4
+
 // 颜色：主题调色板的语义别名。
 var (
 	Text      = style.Palette.Text
@@ -52,6 +55,23 @@ var (
 	Success = style.Palette.Success
 	Warning = style.Palette.Warning
 	Danger  = style.Palette.Danger
+)
+
+// 亚克力面板的颜色。背景只在 40% 的不透明度上叠一层中性色，选中的行
+// 用半透明的中性高亮，避免在磨砂材质上出现不透明的灰块。
+var (
+	PanelTint = style.LightDark(
+		style.RGBA(255, 255, 255, PanelOpacity),
+		style.RGBA(24, 24, 27, PanelOpacity),
+	)
+	RowHover = style.LightDark(
+		style.RGBA(0, 0, 0, 0.04),
+		style.RGBA(255, 255, 255, 0.06),
+	)
+	RowSelected = style.LightDark(
+		style.RGBA(0, 0, 0, 0.08),
+		style.RGBA(255, 255, 255, 0.12),
+	)
 )
 
 // 品牌色是固定值，不随主题变化。
