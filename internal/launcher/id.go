@@ -2,9 +2,7 @@ package launcher
 
 import "github.com/egoist/mygo"
 
-// ItemId 的格式是 "来源:标识"：冒号前的来源说明条目是什么，冒号后的
-// 部分由来源决定。动作项以 "action:" 开头，应用是 "app:"+应用 ID，
-// 文件是 "file:"+路径，书签是 "bookmark:"+书签 ID。
+// 动作项的 ID；其余条目用下面的构造函数生成。
 const (
 	// ActionAddBookmark 是“添加书签”动作。
 	ActionAddBookmark ItemId = "action:add-bookmark"

@@ -38,6 +38,62 @@ var (
 		style.Hover(style.BorderColor(style.Transparent)),
 	)
 
+	// SearchEngineTrigger 是网页模式下搜索栏右侧的搜索引擎选择器。
+	SearchEngineTrigger = style.Of(
+		style.Direction(style.Horizontal),
+		style.Align(style.Center),
+		style.Gap(6),
+		style.Padding(SpaceXS, SpaceSM),
+		style.Radius(RadiusSmall),
+		style.NoShrink(true),
+		style.Hover(style.Background(SurfaceHover)),
+		style.Focused(style.Background(SurfaceHover)),
+	)
+	// SearchEngineIcon 是选择器上的引擎图标。
+	SearchEngineIcon = style.Of(
+		style.Width(14),
+		style.Height(14),
+		style.NoShrink(true),
+	)
+	// SearchEngineText 是选择器上的引擎名称。
+	SearchEngineText = style.Of(
+		style.FontSize(FontCaption),
+		style.TextColor(TextMuted),
+	)
+	// SearchEngineChevron 是选择器上的展开箭头。
+	SearchEngineChevron = style.Of(
+		style.Width(14),
+		style.Height(14),
+		style.TextColor(TextMuted),
+	)
+	// SearchEngineMenu 是搜索引擎选项的弹出面板。
+	SearchEngineMenu = style.Of(
+		style.Background(Surface),
+		style.BorderWidth(1),
+		style.BorderColor(Border),
+		style.Radius(RadiusMedium),
+		style.Padding(SpaceXS),
+		style.MinWidth(140),
+	)
+	// SearchEngineOption 是弹出的一个搜索引擎选项。
+	SearchEngineOption = style.Of(
+		style.Direction(style.Horizontal),
+		style.Align(style.Center),
+		style.Gap(SpaceSM),
+		style.Padding(6, SpaceSM),
+		style.Radius(RadiusSmall),
+		style.FontSize(FontBody),
+		style.Hover(style.Background(SurfaceHover)),
+		style.Focused(style.Background(SurfaceHover)),
+		style.Checked(style.Background(SurfacePressed)),
+	)
+	// SearchEngineOptionIcon 是弹出的搜索引擎选项的图标。
+	SearchEngineOptionIcon = style.Of(
+		style.Width(16),
+		style.Height(16),
+		style.NoShrink(true),
+	)
+
 	// Content 是内容滚动区。
 	Content = style.Of(
 		style.Width(style.Fill),

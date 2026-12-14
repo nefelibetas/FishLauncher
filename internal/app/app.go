@@ -22,6 +22,7 @@ const (
 	trayClickGrace               = 300 * time.Millisecond
 )
 
+// FishLauncher 持有启动器的窗口、托盘、共享信号和两个页面。
 type FishLauncher struct {
 	inputPane   *pages.InputPane
 	contentPane *pages.ContentPane
@@ -39,38 +40,50 @@ type FishLauncher struct {
 	Actions *ui.Signal[[]launcher.ContentItem]
 	// 搜索结果
 	Results *ui.Signal[[]launcher.ContentItem]
+	// 网页搜索使用的搜索引擎 Id
+	SearchEngine *ui.Signal[string]
 	// ContentPane选择的ItemId
-	Selected  *ui.Signal[launcher.ItemId]
-	Loading   *ui.Signal[bool]
-	Panel     *mygo.Window
-	Tray      *mygo.Tray
-	Shortcut  string
-	Quitting  bool
+	Selected *ui.Signal[launcher.ItemId]
+	// 是否正在检索，供后续结果加载态使用
+	Loading *ui.Signal[bool]
+	// 面板窗口
+	Panel *mygo.Window
+	// 托盘图标；系统不支持时可能为 nil
+	Tray *mygo.Tray
+	// 托盘菜单里展示的快捷键
+	Shortcut string
+	// 是否正在真正退出，区分关闭窗口与隐藏面板
+	Quitting bool
+	// 最近一次失焦的时间，用于托盘点击防抖
 	blurredAt time.Time
-	Hide      func()
 }
 
+// NewLauncher 创建共享信号和页面。信号在 app 里创建，页面只持有它们的
+// 指针，这样键盘导航、搜索结果和语言切换读写的是同一份状态。
 func NewLauncher() *FishLauncher {
 	query := ui.NewSignal("")
 	searchMode := ui.NewSignal(launcher.DefaultMode)
 	actions := ui.NewSignalFunc([]launcher.ContentItem(nil), nil)
 	results := ui.NewSignalFunc([]launcher.ContentItem(nil), nil)
 	selected := ui.NewSignal(launcher.ItemId(""))
+	searchEngine := ui.NewSignal(launcher.DefaultSearchEngineId)
 	loading := ui.NewSignal(false)
 	launcher := &FishLauncher{
-		Query:       query,
-		SearchMode:  searchMode,
-		Actions:     actions,
-		Results:     results,
-		Selected:    selected,
-		Loading:     loading,
-		inputPane:   pages.NewInputPane(query, searchMode),
-		contentPane: pages.NewContentPane(query, searchMode, actions, results, selected),
+		Query:        query,
+		SearchMode:   searchMode,
+		Actions:      actions,
+		Results:      results,
+		Selected:     selected,
+		SearchEngine: searchEngine,
+		Loading:      loading,
+		Shortcut:     defaultShortcut,
+		inputPane:    pages.NewInputPane(query, searchMode, searchEngine),
+		contentPane:  pages.NewContentPane(query, searchMode, actions, results, selected),
 	}
-	launcher.Hide = func() { launcher.Panel.Hide() }
 	return launcher
 }
 
+// View 是窗口的根布局：搜索栏、分隔线、内容区。
 func (launcher *FishLauncher) View() {
 	ui.Column().Style(design.Page).Children(func() {
 		launcher.inputPane.View()
@@ -85,7 +98,8 @@ func buildActionItems() []launcher.ContentItem {
 	return launcher.ActionItems()
 }
 
-// 动态获取大小
+// panelSize 按显示器工作区的比例计算面板大小，并夹在最小与最大宽度之间；
+// 宽高比固定为设计稿的 960:540。
 func panelSize(d mygo.Display) (int, int) {
 	// 拿不到实际数据时，走默认值
 	if d.WorkArea.Width <= 0 || d.WorkArea.Height <= 0 {
@@ -102,7 +116,9 @@ func panelSize(d mygo.Display) (int, int) {
 	return w, h
 }
 
+// Show 把面板放到鼠标所在显示器并居中显示，同时把焦点交还搜索框。
 func (launcher *FishLauncher) Show() {
+	// 多显示器下跟随鼠标，而不是固定主屏。
 	display := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
 	w, h := panelSize(display)
 	launcher.Panel.SetSize(w, h)
@@ -113,6 +129,7 @@ func (launcher *FishLauncher) Show() {
 	launcher.Panel.Show()
 }
 
+// Toggle 切换面板的显示状态，供全局快捷键和托盘使用。
 func (launcher *FishLauncher) Toggle() {
 	if launcher.Panel.IsVisible() {
 		launcher.Panel.Hide()
@@ -121,13 +138,17 @@ func (launcher *FishLauncher) Toggle() {
 	}
 }
 
+// hideOnBlur 在面板失去焦点时隐藏它，并记下时间供托盘点击判断。
 func (launcher *FishLauncher) hideOnBlur() {
 	launcher.blurredAt = time.Now()
 	launcher.Panel.Hide()
 }
 
+// Ready 在应用就绪后创建窗口、注册快捷键与托盘，并填充动作项。
 func (launcher *FishLauncher) Ready() {
 	w, h := panelSize(mygo.Screen.PrimaryDisplay())
+	// 隐藏创建：首次显示由 Show 负责定位和聚焦。无边框、透明加亚克力，
+	// 是一个悬浮的启动面板而不是普通窗口。
 	launcher.Panel = mygo.NewWindow(mygo.WindowOptions{
 		Title:             "FishLauncher",
 		Panel:             true,
@@ -144,6 +165,7 @@ func (launcher *FishLauncher) Ready() {
 		Height:            h,
 		Content:           ui.View(launcher.View),
 	})
+	// 关闭按钮不退出应用；真正退出时 Quitting 已置位，才放行。
 	launcher.Panel.OnClose(func(event *mygo.CloseEvent) {
 		if launcher.Quitting {
 			return
@@ -152,6 +174,7 @@ func (launcher *FishLauncher) Ready() {
 		launcher.Panel.Hide()
 	})
 	launcher.Panel.OnBlur(launcher.hideOnBlur)
+	// 全局快捷键在应用隐藏时也要生效，所以注册在窗口而不是元素上。
 	mygo.GlobalShortcut.Register(defaultShortcut, launcher.Toggle)
 	// 窗口就绪后语言已经确定，这时才生成动作项；之后随语言切换重建。
 	launcher.Actions.Set(buildActionItems())

@@ -9,6 +9,8 @@ import (
 	"github.com/egoist/mygo"
 )
 
+// setUpTray 创建托盘图标并注册点击、菜单与语言切换时的重建；系统不支持
+// 托盘时只记录日志，应用其余部分照常运行。
 func (launcher *FishLauncher) setUpTray() {
 	var err error
 	launcher.Tray, err = mygo.NewTray(mygo.TrayOptions{Icon: trayIcon(), IconIsTemplate: true, ToolTip: "FishLauncher"})

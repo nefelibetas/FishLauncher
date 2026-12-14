@@ -27,6 +27,19 @@ var (
 	Clipboard = must("clipboard")
 	// Back 是返回默认搜索模式的箭头，位于模式图标左侧。
 	Back = must("arrow-left")
+	// ChevronDown 表示展开更多选项。
+	ChevronDown = must("chevron-down")
+	// 品牌图标：Bing、Baidu、Google 来自 Tabler Icons，
+	// DuckDuckGo 来自 Simple Icons，商标归各自所有者。
+
+	// Bing 是必应图标。
+	Bing = must("brand-bing")
+	// Baidu 是百度图标。
+	Baidu = must("brand-baidu")
+	// Google 是 Google 图标。
+	Google = must("brand-google")
+	// DuckDuckGo 是 DuckDuckGo 图标。
+	DuckDuckGo = must("brand-duckduckgo")
 	// Bookmark 表示已保存的书签。
 	Bookmark = must("bookmark")
 	// BookmarkPlus 表示添加书签。

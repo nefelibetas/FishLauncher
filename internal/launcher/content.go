@@ -7,6 +7,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// ItemId 是条目的稳定标识，格式为 "来源:标识"：冒号前的来源说明条目是
+// 什么，冒号后的部分由来源决定。动作项以 "action:" 开头，应用是
+// "app:"+应用 ID，文件是 "file:"+路径，书签是 "bookmark:"+书签 ID。
 type ItemId string
 
 // ContentItem 是 ContentPane 展示的一行，可以是任意类型。

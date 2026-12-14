@@ -4,6 +4,10 @@
 	"@search": {
 		"description": "Placeholder of the launcher's search field."
 	},
+	"searchEngine": "搜索引擎",
+	"@searchEngine": {
+		"description": "网页模式下搜索引擎选择器的辅助功能名称。"
+	},
 	"open": "打开",
 	"@open": {
 		"description": "Tray menu item that shows the launcher."

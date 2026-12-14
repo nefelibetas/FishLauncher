@@ -7,15 +7,19 @@ import (
 	"github.com/egoist/mygo"
 )
 
+// main 启动 FishLauncher：单实例运行，就绪后创建面板并进入事件循环。
 func main() {
+	// 已有实例时直接退出，第二次启动会通过 OnSecondInstance 通知原实例。
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
 	launcher := app.NewLauncher()
 	mygo.App.SetName("FishLauncher")
+	// 附属应用：不在 Dock/任务栏占位置，面板关闭也不结束应用。
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnSecondInstance(func([]string, string) {})
+	// Quitting 区分“真正退出”和“只是隐藏面板”，供窗口关闭与托盘菜单判断。
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) { launcher.Quitting = true })
 	mygo.App.OnQuitCanceled(func() { launcher.Quitting = false })
 	mygo.App.WhenReady(func() {

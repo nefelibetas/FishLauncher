@@ -1,6 +1,7 @@
 {
 	"@@locale": "en",
 	"search": "Search",
+	"searchEngine": "Search engine",
 	"open": "Open",
 	"settings": "Settings",
 	"modeApps": "ApplicationSearch",

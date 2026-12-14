@@ -11,6 +11,7 @@ import (
 // SearchMode 是启动器支持的搜索模式。
 type SearchMode string
 
+// 搜索模式；ModeApps 是默认的应用搜索，其余模式由动作项切换进入。
 const (
 	ModeApps      SearchMode = "app"
 	ModeFiles     SearchMode = "files"

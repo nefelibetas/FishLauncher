@@ -53,3 +53,11 @@ var (
 	Warning = style.Palette.Warning
 	Danger  = style.Palette.Danger
 )
+
+// 品牌色是固定值，不随主题变化。
+var (
+	BrandBing       = style.Hex("#258FFB")
+	BrandBaidu      = style.Hex("#2932E1")
+	BrandGoogle     = style.Hex("#4285F4")
+	BrandDuckDuckGo = style.Hex("#DE5833")
+)

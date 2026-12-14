@@ -50,6 +50,22 @@ func (msgs Messages) Search() string {
 	return Catalog.Format(msgs.locale, "search", nil)
 }
 
+// SearchEngine says "搜索引擎"
+// in the language the app shows.
+//
+// 网页模式下搜索引擎选择器的辅助功能名称。
+func SearchEngine() string {
+	return i18n.Say(func(l string) string { return In(l).SearchEngine() })
+}
+
+// SearchEngine says "搜索引擎"
+// in the language of msgs.
+//
+// 网页模式下搜索引擎选择器的辅助功能名称。
+func (msgs Messages) SearchEngine() string {
+	return Catalog.Format(msgs.locale, "searchEngine", nil)
+}
+
 // Open says "打开"
 // in the language the app shows.
 //
