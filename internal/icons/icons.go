@@ -27,6 +27,10 @@ var (
 	Clipboard = must("clipboard")
 	// Back 是返回默认搜索模式的箭头，位于模式图标左侧。
 	Back = must("arrow-left")
+	// Bookmark 表示已保存的书签。
+	Bookmark = must("bookmark")
+	// BookmarkPlus 表示添加书签。
+	BookmarkPlus = must("bookmark-plus")
 )
 
 // must 读取并解析嵌入的图标；图标文件缺失或无法解析属于编程错误，直接 panic。

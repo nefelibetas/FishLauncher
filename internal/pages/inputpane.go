@@ -1,12 +1,12 @@
-// Package components 保存启动器的原生界面组件。
+// Package pages 保存启动器的原生界面页面。
 package pages
 
 import (
+	"fishlauncher/internal/design"
 	"fishlauncher/internal/icons"
 	"fishlauncher/internal/launcher"
 	"fishlauncher/locales"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,31 +15,6 @@ type InputPane struct {
 	query      *ui.Signal[string]
 	searchMode *ui.Signal[launcher.SearchMode]
 }
-
-var (
-	searchStyle = style.Of(
-		style.Gap(8),
-		style.Align(style.Center),
-		style.Direction(style.Horizontal),
-	)
-	prefixStyle = style.Of(
-		style.Gap(2),
-		style.Align(style.Start),
-		style.Direction(style.Horizontal),
-	)
-	glassStyle = style.Of(
-		style.FontSize(16),
-		style.TextColor(style.Palette.TextMuted),
-	)
-	inputStyle = style.Of(
-		style.Grow(1),
-		style.FontSize(16),
-		style.Background(style.Transparent),
-		style.BorderColor(style.Transparent),
-		style.Focused(style.BorderColor(style.Transparent)),
-		style.Hover(style.BorderColor(style.Transparent)),
-	)
-)
 
 func NewInputPane(query *ui.Signal[string], searchMode *ui.Signal[launcher.SearchMode]) *InputPane {
 	return &InputPane{
@@ -50,21 +25,21 @@ func NewInputPane(query *ui.Signal[string], searchMode *ui.Signal[launcher.Searc
 
 func (inputPane *InputPane) View() ui.Element {
 	return ui.Row().
-		Style(searchStyle).
+		Style(design.SearchBar).
 		Children(func() {
-			ui.Row().Style(prefixStyle).Children(func() {
+			ui.Row().Style(design.SearchPrefix).Children(func() {
 				ui.Show(inputPane.offDefaultMode, func() {
-					ui.Icon(icons.Back).Style(glassStyle).OnClick(func() {
+					ui.Icon(icons.Back).Style(design.SearchIcon).OnClick(func() {
 						// todo: 退出到默认状态
 					})
 				})
-				ui.Icon(inputPane.modeIcon).Style(glassStyle)
+				ui.Icon(inputPane.modeIcon).Style(design.SearchIcon)
 			})
 			inputPane.input = ui.TextInput(inputPane.query).
 				Placeholder(locales.Search).
 				OnSubmit(func() {}).
 				Label(locales.Search).
-				Style(inputStyle)
+				Style(design.SearchInput)
 		})
 }
 
@@ -75,18 +50,7 @@ func (inputPane *InputPane) offDefaultMode() bool {
 
 // modeIcon 返回当前搜索模式对应的图标，未知模式回退到放大镜。
 func (inputPane *InputPane) modeIcon() *ui.SVG {
-	switch inputPane.searchMode.Get() {
-	case launcher.ModeApps:
-		return icons.Apps
-	case launcher.ModeFiles:
-		return icons.Files
-	case launcher.ModeWeb:
-		return icons.Web
-	case launcher.ModeClipboard:
-		return icons.Clipboard
-	default:
-		return icons.Search
-	}
+	return launcher.ModeIcon(inputPane.searchMode.Get())
 }
 
 func (inputpane *InputPane) Focus() {

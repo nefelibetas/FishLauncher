@@ -1,6 +1,8 @@
 package components
 
 import (
+	"fishlauncher/internal/design"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -10,13 +12,13 @@ var (
 		style.Width(style.Fill),
 		style.Height(1),
 		style.NoShrink(true),
-		style.Background(style.Palette.Border),
+		style.Background(design.Border),
 	)
 	verticalSpacerStyle = style.Of(
 		style.Width(1),
 		style.Height(style.Fill),
 		style.NoShrink(true),
-		style.Background(style.Palette.Border),
+		style.Background(design.Border),
 	)
 )
 

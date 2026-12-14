@@ -6,5 +6,7 @@
 	"modeApps": "ApplicationSearch",
 	"modeFiles": "FileSearch",
 	"modeWeb": "WebSearch",
-	"ModeClipborad": "ClipboradSearch"
+	"modeClipboard": "ClipboardSearch",
+	"addBookmark": "Add Bookmark",
+	"bookmarks": "Bookmarks"
 }

@@ -1,5 +1,13 @@
 package launcher
 
+import (
+	"fishlauncher/internal/design"
+	"fishlauncher/internal/icons"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
 type SearchMode string
 
 const (
@@ -17,4 +25,34 @@ var AllModes = []SearchMode{
 	ModeFiles,
 	ModeWeb,
 	ModeClipboard,
+}
+
+// ModeIcon 返回搜索模式对应的图标，未知模式回退到放大镜。
+func ModeIcon(mode SearchMode) *ui.SVG {
+	switch mode {
+	case ModeApps:
+		return icons.Apps
+	case ModeFiles:
+		return icons.Files
+	case ModeWeb:
+		return icons.Web
+	case ModeClipboard:
+		return icons.Clipboard
+	default:
+		return icons.Search
+	}
+}
+
+// modeColor 返回搜索模式图标的颜色。
+func modeColor(mode SearchMode) style.Color {
+	switch mode {
+	case ModeFiles:
+		return design.Warning
+	case ModeWeb:
+		return design.Success
+	case ModeClipboard:
+		return design.Accent
+	default:
+		return design.Accent
+	}
 }

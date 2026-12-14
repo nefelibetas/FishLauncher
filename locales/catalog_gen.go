@@ -118,14 +118,46 @@ func (msgs Messages) ModeWeb() string {
 	return Catalog.Format(msgs.locale, "modeWeb", nil)
 }
 
-// ModeClipborad says "搜索剪切板"
+// ModeClipboard says "搜索剪贴板"
 // in the language the app shows.
-func ModeClipborad() string {
-	return i18n.Say(func(l string) string { return In(l).ModeClipborad() })
+func ModeClipboard() string {
+	return i18n.Say(func(l string) string { return In(l).ModeClipboard() })
 }
 
-// ModeClipborad says "搜索剪切板"
+// ModeClipboard says "搜索剪贴板"
 // in the language of msgs.
-func (msgs Messages) ModeClipborad() string {
-	return Catalog.Format(msgs.locale, "ModeClipborad", nil)
+func (msgs Messages) ModeClipboard() string {
+	return Catalog.Format(msgs.locale, "modeClipboard", nil)
+}
+
+// AddBookmark says "添加书签"
+// in the language the app shows.
+//
+// ContentPane 的动作项：把当前搜索目标保存为书签。
+func AddBookmark() string {
+	return i18n.Say(func(l string) string { return In(l).AddBookmark() })
+}
+
+// AddBookmark says "添加书签"
+// in the language of msgs.
+//
+// ContentPane 的动作项：把当前搜索目标保存为书签。
+func (msgs Messages) AddBookmark() string {
+	return Catalog.Format(msgs.locale, "addBookmark", nil)
+}
+
+// Bookmarks says "书签"
+// in the language the app shows.
+//
+// ContentPane 的动作项：打开书签列表。
+func Bookmarks() string {
+	return i18n.Say(func(l string) string { return In(l).Bookmarks() })
+}
+
+// Bookmarks says "书签"
+// in the language of msgs.
+//
+// ContentPane 的动作项：打开书签列表。
+func (msgs Messages) Bookmarks() string {
+	return Catalog.Format(msgs.locale, "bookmarks", nil)
 }

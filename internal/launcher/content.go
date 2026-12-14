@@ -1,15 +1,27 @@
 package launcher
 
-import "time"
+import (
+	"time"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type ItemId string
 
 // ContentItem 是 ContentPane 展示的一行，可以是任意类型。
 type ContentItem struct {
-	Id         ItemId
-	Icon       []byte
-	Name       string
-	Path       string
-	Size       int64
+	Id ItemId
+	// Icon 是行图标，解码一次后复用：应用、文件是 *ui.Bitmap，
+	// 模式、书签是 *ui.SVG；nil 表示没有图标。
+	Icon ui.ImageSource
+	// IconColor 是 SVG 图标的颜色；位图图标自带颜色，忽略它。
+	// 零值跟随文本颜色。
+	IconColor style.Color
+	Name      string
+	Path      string
+	// Size 是条目的大小（字节）；-1 表示未知，不显示。
+	Size int64
+	// LatestTime 是最后更新时间；零值表示未知，不显示。
 	LatestTime time.Time
 }

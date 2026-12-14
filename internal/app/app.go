@@ -5,11 +5,11 @@ import (
 	"time"
 
 	"fishlauncher/internal/components"
+	"fishlauncher/internal/design"
 	"fishlauncher/internal/launcher"
 	"fishlauncher/internal/pages"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -50,14 +50,6 @@ type FishLauncher struct {
 	Hide      func()
 }
 
-var (
-	pageStyle = style.Of(
-		style.Width(style.Fill),
-		style.Height(style.Fill),
-		style.Padding(12, 16),
-	)
-)
-
 func NewLauncher() *FishLauncher {
 	query := ui.NewSignal("")
 	searchMode := ui.NewSignal(launcher.DefaultMode)
@@ -73,17 +65,23 @@ func NewLauncher() *FishLauncher {
 		Selected:    selected,
 		Loading:     loading,
 		inputPane:   pages.NewInputPane(query, searchMode),
-		contentPane: pages.NewContentPane(searchMode, actions, results),
+		contentPane: pages.NewContentPane(query, searchMode, actions, results),
 	}
 	launcher.Hide = func() { launcher.Panel.Hide() }
 	return launcher
 }
 
 func (launcher *FishLauncher) View() {
-	ui.Column().Style(pageStyle).Children(func() {
+	ui.Column().Style(design.Page).Children(func() {
 		launcher.inputPane.View()
 		components.HorizontalSpacer()
+		launcher.contentPane.View()
 	})
+}
+
+// buildActionItems 返回当前语言的动作项：默认模式、Query 为空时展示。
+func buildActionItems() []launcher.ContentItem {
+	return launcher.ActionItems()
 }
 
 // 动态获取大小
@@ -154,5 +152,7 @@ func (launcher *FishLauncher) Ready() {
 	})
 	launcher.Panel.OnBlur(launcher.hideOnBlur)
 	mygo.GlobalShortcut.Register(defaultShortcut, launcher.Toggle)
+	launcher.Actions.Set(buildActionItems())
+	mygo.App.OnLocaleChanged(func(string) { launcher.Actions.Set(buildActionItems()) })
 	launcher.setUpTray()
 }

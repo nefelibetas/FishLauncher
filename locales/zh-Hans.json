@@ -15,5 +15,13 @@
 	"modeApps": "搜索应用",
 	"modeFiles": "搜索文件",
 	"modeWeb": "搜索网页",
-	"ModeClipborad": "搜索剪切板"
+	"modeClipboard": "搜索剪贴板",
+	"addBookmark": "添加书签",
+	"@addBookmark": {
+		"description": "ContentPane 的动作项：把当前搜索目标保存为书签。"
+	},
+	"bookmarks": "书签",
+	"@bookmarks": {
+		"description": "ContentPane 的动作项：打开书签列表。"
+	}
 }
