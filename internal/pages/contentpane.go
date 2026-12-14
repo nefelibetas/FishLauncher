@@ -104,7 +104,7 @@ func (contentPane *ContentPane) View() ui.Element {
 				OnActivate(contentPane.activateItem).
 				RowLabel(func(item launcher.ContentItem) string { return item.Name }).
 				RowStyle(design.Row).
-				Style(style.Grow(1))
+				Style(style.Grow(1), style.Gap(design.SpaceXS))
 			// 内容超出时一直显示滚动条，方便看出当前浏览位置。
 			contentPane.list.KeepScrollbars(true)
 			// 选中项变化时把它滚进视野；默认只在看不见时滚动，可见的行不动。

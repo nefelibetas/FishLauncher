@@ -108,6 +108,17 @@ func TestSearchSecondaryReadingsRankLower(t *testing.T) {
 	}
 }
 
+func TestSearchSecondaryReadingsAreNotContained(t *testing.T) {
+	index := New([]Document[string]{
+		{Key: "wechat", Fields: []Field{{Text: "微信", Pinyin: true}}},
+		{Key: "camera", Fields: []Field{{Text: "相机", Pinyin: true}}},
+		{Key: "phone", Fields: []Field{{Text: "手机连接", Pinyin: true}}},
+	})
+	if got := keys(index.Search("we")); len(got) != 1 || got[0] != "wechat" {
+		t.Fatalf("we = %v, want only wechat", got)
+	}
+}
+
 func TestSearchFieldWeightsAndDirectFields(t *testing.T) {
 	index := New([]Document[string]{
 		{Key: "name", Fields: []Field{{Text: "微信", Pinyin: true}}},

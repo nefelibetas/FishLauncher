@@ -108,7 +108,6 @@ var (
 		style.Align(style.Center),
 		style.Gap(SpaceMD),
 		style.Padding(SpaceSM, SpaceMD),
-		style.Margin(1, 0),
 		style.MinHeight(RowMinHeight),
 		style.Radius(RadiusMedium),
 		style.Hover(style.Background(SurfaceHover)),

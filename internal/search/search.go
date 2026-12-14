@@ -179,13 +179,15 @@ func (field fieldIndex) score(q, qc string, tokens []string) (int, bool) {
 		return tierOriginalContains, true
 	}
 	// 单字符拼音包含会命中太多条目，只在查询至少两个字符时启用。
+	// 包含匹配只看默认读音：多音字的异读常把无关的字读成目标音，例如
+	// “相机”的“相”可读 xiang，却也可能被读成 xiangwei，“we”不应命中它。
 	if utf8.RuneCountInString(qc) >= 2 {
-		if score, ok := field.formScore(tierPinyinContains, func(form form) bool {
+		if score, ok := field.primaryFormScore(tierPinyinContains, func(form form) bool {
 			return form.full != "" && strings.Contains(form.full, qc)
 		}); ok {
 			return score, true
 		}
-		if score, ok := field.formScore(tierInitialsContains, func(form form) bool {
+		if score, ok := field.primaryFormScore(tierInitialsContains, func(form form) bool {
 			return strings.Contains(form.initials, qc) || strings.Contains(form.wordInitials, qc)
 		}); ok {
 			return score, true
@@ -210,6 +212,20 @@ func (field fieldIndex) formScore(base int, match func(form) bool) (int, bool) {
 		}
 	}
 	return best, best >= 0
+}
+
+// primaryFormScore 只匹配默认读音。用于“包含”匹配，异读的子串太容易
+// 把无关条目带进来；异读仍参与精确和前缀匹配。
+func (field fieldIndex) primaryFormScore(base int, match func(form form) bool) (int, bool) {
+	for _, form := range field.forms {
+		if form.secondary {
+			continue
+		}
+		if match(form) {
+			return base, true
+		}
+	}
+	return 0, false
 }
 
 // matchWords 要求 tokens 按顺序匹配 words：每个 token 可以是单词前缀，
