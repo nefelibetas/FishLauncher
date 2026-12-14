@@ -2,18 +2,23 @@
 package app
 
 import (
+	"fmt"
 	"log"
 	"strings"
 	"time"
 
 	"fishlauncher/internal/apps"
+	"fishlauncher/internal/clipboard"
 	"fishlauncher/internal/components"
 	"fishlauncher/internal/design"
+	"fishlauncher/internal/icons"
 	"fishlauncher/internal/launcher"
 	"fishlauncher/internal/pages"
+	"fishlauncher/locales"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -56,6 +61,14 @@ type FishLauncher struct {
 	Engines *ui.Signal[[]launcher.SearchEngine]
 	// 是否正在显示添加搜索引擎表单
 	AddingEngine *ui.Signal[bool]
+	// 剪贴板历史只保存在内存中，最新的条目在切片最前面。
+	Clipboard *clipboard.History
+	// ClipboardEntries 是 Clipboard 的界面镜像信号，供内容区过滤和预览。
+	ClipboardEntries *ui.Signal[[]clipboard.Entry]
+	// 剪贴板快照按变化顺序排队，由后台 goroutine 转换后回到主线程追加。
+	clipboardQueue chan clipboardCapture
+	// 最近一次由启动器写回剪贴板的条目，用于忽略这次变化产生的通知。
+	lastClipboardWrite *clipboard.Entry
 	// ContentPane选择的ItemId
 	Selected *ui.Signal[launcher.ItemId]
 	// 面板窗口
@@ -83,17 +96,22 @@ func NewLauncher() *FishLauncher {
 	engines = append(engines, loadCustomEngines()...)
 	engineSignal := ui.NewSignalFunc(engines, launcher.SearchEnginesEqual)
 	adding := ui.NewSignal(false)
+	clipboardHistory := clipboard.NewHistory()
+	clipboardEntries := ui.NewSignalFunc([]clipboard.Entry(nil), clipboardEntriesEqual)
 	launcher := &FishLauncher{
-		Query:        query,
-		SearchMode:   searchMode,
-		Actions:      actions,
-		Results:      results,
-		Selected:     selected,
-		SearchEngine: searchEngine,
-		Engines:      engineSignal,
-		AddingEngine: adding,
-		Shortcut:     defaultShortcut,
-		iconScale:    1,
+		Query:            query,
+		SearchMode:       searchMode,
+		Actions:          actions,
+		Results:          results,
+		Selected:         selected,
+		SearchEngine:     searchEngine,
+		Engines:          engineSignal,
+		AddingEngine:     adding,
+		Clipboard:        clipboardHistory,
+		ClipboardEntries: clipboardEntries,
+		clipboardQueue:   make(chan clipboardCapture, 64),
+		Shortcut:         defaultShortcut,
+		iconScale:        1,
 	}
 	launcher.Apps = apps.New(
 		func(fn func()) { launcher.Panel.Update(fn) },
@@ -103,7 +121,13 @@ func NewLauncher() *FishLauncher {
 	launcher.contentPane = pages.NewContentPane(
 		query, searchMode, searchEngine, engineSignal, actions, results, selected,
 		launcher.Apps.Loading, adding, launcher.addEngineForm,
+		clipboardEntries,
 		launcher.activateItem, launcher.Apps.Icon,
+		func() {
+			if launcher.inputPane != nil {
+				launcher.inputPane.Focus()
+			}
+		},
 	)
 	launcher.inputPane = pages.NewInputPane(
 		query, searchMode, searchEngine, engineSignal, adding,
@@ -139,29 +163,165 @@ func buildActionItems() []launcher.ContentItem {
 }
 
 // watchResults 按搜索模式生成结果：默认模式查应用，网页模式按 Enter 直接
-// 打开浏览器，不在列表里生成建议行；其他模式暂未实现。
+// 打开浏览器，不在列表里生成建议行；剪贴板模式按查询过滤内存历史；其他
+// 模式暂未实现。
 func (l *FishLauncher) watchResults() {
 	type state struct {
-		query   string
-		mode    launcher.SearchMode
-		version int
+		query          string
+		mode           launcher.SearchMode
+		version        int
+		clipboardCount int
 	}
 	ui.Watch(
 		func() state {
 			return state{
-				query:   l.Query.Get(),
-				mode:    l.SearchMode.Get(),
-				version: l.Apps.Version.Get(),
+				query:          l.Query.Get(),
+				mode:           l.SearchMode.Get(),
+				version:        l.Apps.Version.Get(),
+				clipboardCount: len(l.ClipboardEntries.Get()),
 			}
 		},
 		func(s state, _ state) {
 			var items []launcher.ContentItem
-			if s.mode == launcher.ModeApps {
+			switch s.mode {
+			case launcher.ModeApps:
 				items = l.Apps.Search(s.query, s.mode)
+			case launcher.ModeClipboard:
+				entries := clipboard.Filter(l.ClipboardEntries.Peek(), s.query)
+				items = clipboardContentItems(entries)
 			}
 			l.Results.Set(items)
 		},
 	)
+}
+
+// clipboardCapture 是一次系统剪贴板变化的完整快照和发生时间。
+type clipboardCapture struct {
+	data transfer.Data
+	at   time.Time
+}
+
+// captureClipboard 在主线程读取当前系统剪贴板，并把快照交给后台转换。
+func (launcher *FishLauncher) captureClipboard() {
+	data, err := clipboard.ReadCurrent()
+	if err != nil {
+		log.Print("read clipboard: ", err)
+		return
+	}
+	if len(data.Formats()) == 0 {
+		return
+	}
+	launcher.clipboardQueue <- clipboardCapture{data: data, at: time.Now()}
+}
+
+// processClipboardCaptures 串行转换剪贴板快照，保持变化发生的先后顺序。
+func (launcher *FishLauncher) processClipboardCaptures() {
+	for capture := range launcher.clipboardQueue {
+		entry, ok := clipboard.FromData(capture.data, capture.at)
+		if !ok {
+			continue
+		}
+		launcher.Panel.Update(func() {
+			launcher.acceptClipboardEntry(entry)
+		})
+	}
+}
+
+// acceptClipboardEntry 在主线程把条目追加到历史并更新界面信号。复制历史
+// 条目产生的自写通知与目标内容相同，跳过它避免历史重复。
+func (launcher *FishLauncher) acceptClipboardEntry(entry clipboard.Entry) {
+	if launcher.lastClipboardWrite != nil && clipboard.SameEntry(*launcher.lastClipboardWrite, entry) {
+		launcher.lastClipboardWrite = nil
+		return
+	}
+	launcher.lastClipboardWrite = nil
+	launcher.Clipboard.AddEntry(entry)
+	launcher.ClipboardEntries.Set(launcher.Clipboard.Entries())
+}
+
+func clipboardEntriesEqual(a, b []clipboard.Entry) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].ID != b[i].ID {
+			return false
+		}
+	}
+	return true
+}
+
+// clipboardContentItems 把剪贴板历史转换成左侧列表行。
+func clipboardContentItems(entries []clipboard.Entry) []launcher.ContentItem {
+	items := make([]launcher.ContentItem, 0, len(entries))
+	for _, entry := range entries {
+		items = append(items, launcher.ContentItem{
+			Id:         launcher.ClipboardId(entry.ID),
+			Icon:       clipboardItemIcon(entry.Kind),
+			IconColor:  clipboardItemColor(entry.Kind),
+			Name:       clipboardItemName(entry),
+			Size:       -1,
+			LatestTime: entry.CapturedAt,
+		})
+	}
+	return items
+}
+
+func clipboardItemIcon(kind clipboard.Kind) *ui.SVG {
+	switch kind {
+	case clipboard.KindFiles:
+		return icons.Files
+	case clipboard.KindImage:
+		return icons.Image
+	default:
+		return icons.Clipboard
+	}
+}
+
+func clipboardItemColor(kind clipboard.Kind) style.Color {
+	switch kind {
+	case clipboard.KindFiles:
+		return design.Warning
+	case clipboard.KindImage:
+		return design.Success
+	default:
+		return design.Accent
+	}
+}
+
+func clipboardItemName(entry clipboard.Entry) string {
+	switch entry.Kind {
+	case clipboard.KindText:
+		return clipboardSnippet(entry.Text())
+	case clipboard.KindImage:
+		if entry.ImageWidth > 0 && entry.ImageHeight > 0 {
+			return fmt.Sprintf("%s %d×%d", locales.ClipboardImage(), entry.ImageWidth, entry.ImageHeight)
+		}
+		return locales.ClipboardImage()
+	case clipboard.KindFiles:
+		if len(entry.Files) == 0 {
+			return locales.ClipboardFiles()
+		}
+		name := entry.Files[0].Name
+		if len(entry.Files) > 1 {
+			return fmt.Sprintf("%s +%d", name, len(entry.Files)-1)
+		}
+		return name
+	default:
+		return locales.ClipboardOther()
+	}
+}
+
+func clipboardSnippet(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if text == "" {
+		return locales.ClipboardText()
+	}
+	runes := []rune(text)
+	if len(runes) > 64 {
+		return string(runes[:64]) + "…"
+	}
+	return text
 }
 
 // panelSize 按显示器工作区的比例计算面板大小，并夹在最小与最大宽度之间；
@@ -204,6 +364,13 @@ func (launcher *FishLauncher) Show() {
 // 搜索。需要清空或退出时由 Escape 的处理决定。
 func (launcher *FishLauncher) hide() {
 	launcher.Panel.Hide()
+}
+
+// clearQuery 清空搜索框的信号和编辑器文本，用于执行条目或网页搜索后重置。
+func (launcher *FishLauncher) clearQuery() {
+	if launcher.inputPane != nil {
+		launcher.inputPane.Clear()
+	}
 }
 
 // Toggle 切换面板的显示状态，供全局快捷键和托盘使用。
@@ -263,6 +430,10 @@ func (launcher *FishLauncher) Ready() {
 	go launcher.Apps.Poll()
 	// 自定义引擎的图标要等面板存在后再异步回到主线程更新。
 	launcher.refreshCustomEngineIcons()
+	// 剪贴板监听在应用运行期间持续记录完整快照；首次启动先记录当前内容。
+	go launcher.processClipboardCaptures()
+	mygo.Clipboard.OnChanged(launcher.captureClipboard)
+	launcher.captureClipboard()
 }
 
 // activateSelected 处理输入框的 Enter：网页模式直接用默认浏览器搜索，
@@ -277,6 +448,7 @@ func (l *FishLauncher) activateSelected() {
 		target := engine.SearchURL(query)
 		// 隐藏前取 UI 上下文，隐藏后仍用它交给系统浏览器打开。
 		context := ui.Current()
+		l.clearQuery()
 		l.hide()
 		context.OpenURL(target)
 		return
@@ -299,17 +471,36 @@ func (l *FishLauncher) activateItem(item launcher.ContentItem) {
 			return
 		}
 	}
+	// 剪贴板历史条目：把保存的完整快照写回系统剪贴板，然后隐藏面板。
+	if strings.HasPrefix(string(item.Id), "clipboard:") {
+		id := strings.TrimPrefix(string(item.Id), "clipboard:")
+		entry, ok := l.Clipboard.Find(id)
+		if !ok {
+			return
+		}
+		l.lastClipboardWrite = &entry
+		l.clearQuery()
+		l.hide()
+		if err := mygo.Clipboard.Write(entry.Data()); err != nil {
+			log.Print("write clipboard: ", err)
+			l.lastClipboardWrite = nil
+		}
+		return
+	}
 	// 系统动作不是应用，先按 ID 分发；打开前同样先隐藏面板。
 	switch item.Id {
 	case launcher.ActionControlPanel:
+		l.clearQuery()
 		l.hide()
 		openSystemTool("control.exe")
 		return
 	case launcher.ActionTaskManager:
+		l.clearQuery()
 		l.hide()
 		openSystemTool("taskmgr.exe")
 		return
 	case launcher.ActionSettings:
+		l.clearQuery()
 		l.hide()
 		openSystemSettings("ms-settings:")
 		return
@@ -318,7 +509,8 @@ func (l *FishLauncher) activateItem(item launcher.ContentItem) {
 	if !ok {
 		return
 	}
-	// 先隐藏面板，把键盘焦点还给原来的应用，再启动。
+	// 先清空查询再隐藏面板，把键盘焦点还给原来的应用，再启动。
+	l.clearQuery()
 	l.hide()
 	if err := mygo.Shell.LaunchApp(app); err != nil {
 		log.Print("launch app: ", err)

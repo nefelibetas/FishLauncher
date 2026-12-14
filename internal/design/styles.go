@@ -249,4 +249,145 @@ var (
 		style.TextAlign(style.End),
 		style.NoWrap(true),
 	)
+
+	// ClipboardSplit 是剪贴板模式内容区：左侧历史列表，右侧预览。
+	ClipboardSplit = style.Of(
+		style.Direction(style.Horizontal),
+		style.Width(style.Fill),
+		style.Grow(1),
+		style.MinHeight(0),
+		style.Gap(SpaceMD),
+	)
+	// ClipboardListColumn 是左侧历史列表的列，宽度随面板伸缩但有上下限。
+	ClipboardListColumn = style.Of(
+		style.Width(style.Percent(42)),
+		style.MinWidth(200),
+		style.MaxWidth(380),
+		style.Height(style.Fill),
+		style.MinHeight(0),
+	)
+	// ClipboardDivider 是列表与预览之间的竖向分隔线。
+	ClipboardDivider = style.Of(
+		style.Width(1),
+		style.Height(style.Fill),
+		style.Background(Border),
+		style.NoShrink(true),
+	)
+	// ClipboardPreview 是右侧预览列。
+	ClipboardPreview = style.Of(
+		style.Direction(style.Vertical),
+		style.Width(style.Fill),
+		style.Height(style.Fill),
+		style.Grow(1),
+		style.MinWidth(0),
+		style.MinHeight(0),
+		style.Gap(SpaceSM),
+	)
+	// ClipboardPreviewScroll 让右侧内容（预览、元数据、格式）整体滚动。
+	ClipboardPreviewScroll = style.Of(
+		style.Width(style.Fill),
+		style.Grow(1),
+		style.MinHeight(0),
+		style.Padding(SpaceMD),
+	)
+	// ClipboardPreviewContent 是预览滚动区内的纵向内容列。
+	ClipboardPreviewContent = style.Of(
+		style.Direction(style.Vertical),
+		style.Width(style.Fill),
+		style.Gap(SpaceMD),
+	)
+	// ClipboardPreviewHeader 是类型图标、类型名称与复制时间的标题行。
+	ClipboardPreviewHeader = style.Of(
+		style.Direction(style.Horizontal),
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Gap(SpaceSM),
+		style.Padding(SpaceSM, SpaceMD, 0, SpaceMD),
+	)
+	// ClipboardPreviewKindIcon 是预览标题里的类型图标。
+	ClipboardPreviewKindIcon = style.Of(
+		style.Width(20),
+		style.Height(20),
+		style.NoShrink(true),
+	)
+	// ClipboardPreviewTitle 是预览标题里的类型名称。
+	ClipboardPreviewTitle = style.Of(
+		style.FontSize(FontTitle),
+		style.TextColor(Text),
+	)
+	// ClipboardPreviewBox 是文本等内容的预览框。
+	ClipboardPreviewBox = style.Of(
+		style.Direction(style.Vertical),
+		style.Width(style.Fill),
+		style.Padding(SpaceMD),
+		style.Radius(RadiusMedium),
+		style.Background(FieldSurface),
+		style.BorderWidth(1),
+		style.BorderColor(Border),
+		style.Gap(SpaceSM),
+	)
+	// ClipboardPreviewImageBox 是图片预览框：固定高度并居中，保持比例。
+	ClipboardPreviewImageBox = style.Of(
+		style.Direction(style.Vertical),
+		style.Width(style.Fill),
+		style.Height(ClipboardPreviewHeight),
+		style.Align(style.Center),
+		style.Justify(style.Center),
+		style.Padding(SpaceSM),
+		style.Radius(RadiusMedium),
+		style.Background(FieldSurface),
+		style.BorderWidth(1),
+		style.BorderColor(Border),
+	)
+	// ClipboardPreviewImage 是图片预览元素，在框内按比例完整显示。
+	ClipboardPreviewImage = style.Of(
+		style.Width(style.Fill),
+		style.Height(style.Fill),
+	)
+	// ClipboardPreviewText 是文本预览正文，长单词/URL 也能断行。
+	ClipboardPreviewText = style.Of(
+		style.FontSize(FontBody),
+		style.TextColor(Text),
+		style.BreakAll(true),
+	)
+	// ClipboardPreviewPlaceholder 是图片加载中或无法预览时的占位文本。
+	ClipboardPreviewPlaceholder = style.Of(
+		style.FontSize(FontBody),
+		style.TextColor(TextMuted),
+	)
+	// ClipboardSectionLabel 是“元数据”“格式”等分区标题。
+	ClipboardSectionLabel = style.Of(
+		style.FontSize(FontCaption),
+		style.TextColor(TextMuted),
+	)
+	// ClipboardMetaRow 是一行元数据：左侧标签，右侧值。
+	ClipboardMetaRow = style.Of(
+		style.Direction(style.Horizontal),
+		style.Width(style.Fill),
+		style.Align(style.Start),
+		style.Gap(SpaceMD),
+	)
+	// ClipboardMetaLabel 是元数据的标签列。
+	ClipboardMetaLabel = style.Of(
+		style.FontSize(FontCaption),
+		style.TextColor(TextMuted),
+		style.Width(80),
+		style.NoShrink(true),
+	)
+	// ClipboardMetaValue 是元数据的值，可换行。
+	ClipboardMetaValue = style.Of(
+		style.FontSize(FontBody),
+		style.TextColor(Text),
+		style.Grow(1),
+		style.MinWidth(0),
+		style.BreakAll(true),
+	)
+	// ClipboardFileRow 是文件预览中的一行。
+	ClipboardFileRow = style.Of(
+		style.Direction(style.Horizontal),
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Gap(SpaceSM),
+		style.Padding(SpaceXS, 0),
+	)
 )

@@ -103,5 +103,69 @@
 	"windowsSettings": "Windows 设置",
 	"@windowsSettings": {
 		"description": "ContentPane 的系统动作：打开 Windows 设置。"
+	},
+	"clipboardEmpty": "暂无剪贴板历史",
+	"@clipboardEmpty": {
+		"description": "剪贴板模式没有历史记录时的空态提示。"
+	},
+	"clipboardText": "文本",
+	"@clipboardText": {
+		"description": "剪贴板历史中文本条目的类型名称。"
+	},
+	"clipboardImage": "图片",
+	"@clipboardImage": {
+		"description": "剪贴板历史中图片条目的类型名称。"
+	},
+	"clipboardFiles": "文件",
+	"@clipboardFiles": {
+		"description": "剪贴板历史中文件条目的类型名称。"
+	},
+	"clipboardOther": "其他",
+	"@clipboardOther": {
+		"description": "剪贴板历史中无法归类的条目类型名称。"
+	},
+	"clipboardLoadingPreview": "正在加载预览…",
+	"@clipboardLoadingPreview": {
+		"description": "剪贴板图片预览正在解码时的占位文本。"
+	},
+	"clipboardNoPreview": "无法预览此格式",
+	"@clipboardNoPreview": {
+		"description": "剪贴板内容无法显示预览时的提示。"
+	},
+	"clipboardMetadata": "元数据",
+	"@clipboardMetadata": {
+		"description": "剪贴板预览中元数据分区的标题。"
+	},
+	"clipboardCapturedAt": "复制时间",
+	"@clipboardCapturedAt": {
+		"description": "剪贴板条目元数据中的时间标签。"
+	},
+	"clipboardDimensions": "分辨率",
+	"@clipboardDimensions": {
+		"description": "剪贴板图片元数据中的分辨率标签。"
+	},
+	"clipboardSize": "大小",
+	"@clipboardSize": {
+		"description": "剪贴板条目元数据中的大小标签。"
+	},
+	"clipboardFileCount": "文件数",
+	"@clipboardFileCount": {
+		"description": "剪贴板文件条目元数据中的文件数量标签。"
+	},
+	"clipboardTotalSize": "总大小",
+	"@clipboardTotalSize": {
+		"description": "剪贴板文件条目元数据中的总大小标签。"
+	},
+	"clipboardCharacters": "字符数",
+	"@clipboardCharacters": {
+		"description": "剪贴板文本元数据中的字符数量标签。"
+	},
+	"clipboardLines": "行数",
+	"@clipboardLines": {
+		"description": "剪贴板文本元数据中的行数标签。"
+	},
+	"clipboardFileMissing": "文件已不存在",
+	"@clipboardFileMissing": {
+		"description": "剪贴板文件历史中的文件已被移动或删除时的提示。"
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"fishlauncher/internal/clipboard"
 	"fishlauncher/internal/design"
 	"fishlauncher/internal/icons"
 	"fishlauncher/internal/launcher"
@@ -20,20 +21,24 @@ import (
 // 它只通过信号与外部通信：query 和 searchMode 决定展示动作项还是搜索结果，
 // actions、results 是两种列表的数据，selected 与 app 共享当前选中项。
 type ContentPane struct {
-	query        *ui.Signal[string]
-	searchMode   *ui.Signal[launcher.SearchMode]
-	searchEngine *ui.Signal[string]
-	engines      *ui.Signal[[]launcher.SearchEngine]
-	actions      *ui.Signal[[]launcher.ContentItem]
-	results      *ui.Signal[[]launcher.ContentItem]
-	selected     *ui.Signal[launcher.ItemId]
-	loading      *ui.Signal[bool]
-	adding       *ui.Signal[bool]
-	addEngine    *AddEngineForm
+	query            *ui.Signal[string]
+	searchMode       *ui.Signal[launcher.SearchMode]
+	searchEngine     *ui.Signal[string]
+	engines          *ui.Signal[[]launcher.SearchEngine]
+	actions          *ui.Signal[[]launcher.ContentItem]
+	results          *ui.Signal[[]launcher.ContentItem]
+	selected         *ui.Signal[launcher.ItemId]
+	loading          *ui.Signal[bool]
+	adding           *ui.Signal[bool]
+	addEngine        *AddEngineForm
+	clipboardEntries *ui.Signal[[]clipboard.Entry]
+	preview          *clipboardPreview
 	// activate 在点击行或按 Enter 时调用；app 在这里启动应用。
 	activate func(launcher.ContentItem)
 	// icon 在行第一次出现时创建并返回该键的图标信号，同时开始加载。
 	icon func(string) *ui.Signal[ui.ImageSource]
+	// refocus 在鼠标点选剪贴板历史行后把焦点交还搜索框。
+	refocus func()
 	// list 是当前列表，用来把选中项滚动到可见位置。
 	list *ui.ListElement[launcher.ContentItem, launcher.ItemId]
 }
@@ -52,22 +57,27 @@ func NewContentPane(
 	loading *ui.Signal[bool],
 	adding *ui.Signal[bool],
 	addEngine *AddEngineForm,
+	clipboardEntries *ui.Signal[[]clipboard.Entry],
 	activate func(launcher.ContentItem),
 	icon func(string) *ui.Signal[ui.ImageSource],
+	refocus func(),
 ) *ContentPane {
 	return &ContentPane{
-		query:        query,
-		searchMode:   searchMode,
-		searchEngine: searchEngine,
-		engines:      engines,
-		actions:      actions,
-		results:      results,
-		selected:     selected,
-		loading:      loading,
-		adding:       adding,
-		addEngine:    addEngine,
-		activate:     activate,
-		icon:         icon,
+		query:            query,
+		searchMode:       searchMode,
+		searchEngine:     searchEngine,
+		engines:          engines,
+		actions:          actions,
+		results:          results,
+		selected:         selected,
+		loading:          loading,
+		adding:           adding,
+		addEngine:        addEngine,
+		clipboardEntries: clipboardEntries,
+		preview:          newClipboardPreview(clipboardEntries, selected),
+		activate:         activate,
+		icon:             icon,
+		refocus:          refocus,
 	}
 }
 
@@ -108,52 +118,72 @@ func (contentPane *ContentPane) View() ui.Element {
 		},
 	)
 	return ui.Column().Style(design.Content).Children(func() {
-		ui.Show(contentPane.addingShown, func() {
-			contentPane.addEngine.View()
-		})
-		ui.Show(func() bool { return !contentPane.addingShown() }, func() {
-			// 有结果时只构建列表；空态用一个居中的图标加文本填满内容区。
-			ui.Show(contentPane.emptyStateShown, func() {
-				ui.Column().Style(design.EmptyState).Children(func() {
-					// 空态保持挂载时，加载中、无结果与网页提示之间要跟着信号切换。
-					ui.Dynamic(func() {
-						src, color := contentPane.emptyIcon()
-						iconElement(src, color, design.EmptyStateIcon)
-					})
-					ui.Text(func() string { return contentPane.emptyText() }).Style(design.EmptyStateText)
+		ui.Show(contentPane.isClipboardMode, func() {
+			contentPane.clipboardView()
+		}, func() {
+			ui.Show(contentPane.addingShown, func() {
+				contentPane.addEngine.View()
+			})
+			ui.Show(func() bool { return !contentPane.addingShown() }, func() {
+				// 有结果时只构建列表；空态用一个居中的图标加文本填满内容区。
+				ui.Show(contentPane.emptyStateShown, func() {
+					contentPane.emptyStateView()
+				}, func() {
+					contentPane.list = contentPane.newList(contentPane.rowContent)
+					contentPane.watchScrollSelected()
 				})
-			}, func() {
-				contentPane.list = ui.List(
-					contentPane.visibleItems,
-					func(item launcher.ContentItem) launcher.ItemId { return item.Id },
-					contentPane.rowContent,
-				).
-					Select(contentPane.selected).
-					OnActivate(contentPane.activateItem).
-					RowLabel(func(item launcher.ContentItem) string { return item.Name }).
-					// SelectionColor 会重建行的样式，必须先于 RowStyle：否则
-					// 它会把 design.Row 丢掉，行方向等布局属性一起丢失。
-					SelectionColor(design.RowSelected).
-					RowStyle(design.Row).
-					Style(style.Grow(1), style.Gap(design.SpaceXS))
-				// 内容超出时一直显示滚动条，方便看出当前浏览位置。
-				contentPane.list.KeepScrollbars(true)
-				// 选中项变化时把它滚进视野；默认只在看不见时滚动，可见的行不动。
-				ui.Watch(
-					func() int {
-						return slices.IndexFunc(contentPane.visibleItems(), func(item launcher.ContentItem) bool {
-							return item.Id == contentPane.selected.Get()
-						})
-					},
-					func(index, _ int) {
-						if index >= 0 && contentPane.list != nil {
-							contentPane.list.ScrollTo(index, 0, design.MotionScroll)
-						}
-					},
-				)
 			})
 		})
 	})
+}
+
+// emptyStateView 建立居中的空态：图标在上，提示文本在下。
+func (contentPane *ContentPane) emptyStateView() {
+	ui.Column().Style(design.EmptyState).Children(func() {
+		// 空态保持挂载时，加载中、无结果与网页提示之间要跟着信号切换。
+		ui.Dynamic(func() {
+			src, color := contentPane.emptyIcon()
+			iconElement(src, color, design.EmptyStateIcon)
+		})
+		ui.Text(func() string { return contentPane.emptyText() }).Style(design.EmptyStateText)
+	})
+}
+
+// newList 建立通用的虚拟化结果列表。
+func (contentPane *ContentPane) newList(row func(launcher.ContentItem, ui.ListRow)) *ui.ListElement[launcher.ContentItem, launcher.ItemId] {
+	contentPane.list = ui.List(
+		contentPane.visibleItems,
+		func(item launcher.ContentItem) launcher.ItemId { return item.Id },
+		row,
+	).
+		Select(contentPane.selected).
+		OnActivate(contentPane.activateItem).
+		RowLabel(func(item launcher.ContentItem) string { return item.Name }).
+		// SelectionColor 会重建行的样式，必须先于 RowStyle：否则
+		// 它会把 design.Row 丢掉，行方向等布局属性一起丢失。
+		SelectionColor(design.RowSelected).
+		RowStyle(design.Row).
+		Style(style.Grow(1), style.Gap(design.SpaceXS))
+	// 内容超出时一直显示滚动条，方便看出当前浏览位置。
+	contentPane.list.KeepScrollbars(true)
+	return contentPane.list
+}
+
+// watchScrollSelected 在选中项变化时把它滚进视野；默认只在看不见时滚动，
+// 可见的行不动。
+func (contentPane *ContentPane) watchScrollSelected() {
+	ui.Watch(
+		func() int {
+			return slices.IndexFunc(contentPane.visibleItems(), func(item launcher.ContentItem) bool {
+				return item.Id == contentPane.selected.Get()
+			})
+		},
+		func(index, _ int) {
+			if index >= 0 && contentPane.list != nil {
+				contentPane.list.ScrollTo(index, 0, design.MotionScroll)
+			}
+		},
+	)
 }
 
 // addingShown 报告是否展示添加搜索引擎表单。
@@ -167,8 +197,12 @@ func (contentPane *ContentPane) actionsShown() bool {
 }
 
 // visibleItems 返回当前展示的条目：默认模式且 Query 为空时显示动作项，
-// 其余情况显示搜索结果；非默认模式且 Query 为空时返回 nil（空态）。
+// 剪贴板模式始终显示历史（按查询过滤）；其余非默认模式且 Query 为空时
+// 返回 nil（空态）。
 func (contentPane *ContentPane) visibleItems() []launcher.ContentItem {
+	if contentPane.isClipboardMode() {
+		return contentPane.results.Get()
+	}
 	if contentPane.actionsShown() {
 		return contentPane.actions.Get()
 	}
@@ -176,6 +210,11 @@ func (contentPane *ContentPane) visibleItems() []launcher.ContentItem {
 		return contentPane.results.Get()
 	}
 	return nil
+}
+
+// isClipboardMode 报告当前是否为剪贴板历史模式；该模式使用左右分栏布局。
+func (contentPane *ContentPane) isClipboardMode() bool {
+	return contentPane.searchMode.Get() == launcher.ModeClipboard
 }
 
 // loadingApps 报告是否正在加载应用结果。只有默认模式、Query 非空时显示，
@@ -225,6 +264,9 @@ func (contentPane *ContentPane) emptyText() string {
 		engine := launcher.FindSearchEngine(contentPane.engines.Get(), contentPane.searchEngine.Get())
 		return locales.WebSearchHint(engine.Name)
 	case contentPane.query.Get() == "":
+		if contentPane.isClipboardMode() {
+			return locales.ClipboardEmpty()
+		}
 		return locales.TypeToSearch()
 	default:
 		return locales.NoResults()

@@ -28,5 +28,21 @@
 	"bookmarks": "Bookmarks",
 	"controlPanel": "Control Panel",
 	"taskManager": "Task Manager",
-	"windowsSettings": "Windows Settings"
+	"windowsSettings": "Windows Settings",
+	"clipboardEmpty": "No clipboard history",
+	"clipboardText": "Text",
+	"clipboardImage": "Image",
+	"clipboardFiles": "Files",
+	"clipboardOther": "Other",
+	"clipboardLoadingPreview": "Loading preview…",
+	"clipboardNoPreview": "No preview for this format",
+	"clipboardMetadata": "Metadata",
+	"clipboardCapturedAt": "Copied at",
+	"clipboardDimensions": "Dimensions",
+	"clipboardSize": "Size",
+	"clipboardFileCount": "File count",
+	"clipboardTotalSize": "Total size",
+	"clipboardCharacters": "Characters",
+	"clipboardLines": "Lines",
+	"clipboardFileMissing": "File no longer exists"
 }

@@ -27,9 +27,11 @@ const (
 
 // 尺寸。
 const (
-	IconRow         = 22 // 列表行图标
-	RowMinHeight    = 44 // 列表行最小高度
-	SearchMinHeight = 48 // 搜索栏高度
+	IconRow                = 22  // 列表行图标
+	RowMinHeight           = 44  // 列表行最小高度
+	SearchMinHeight        = 48  // 搜索栏高度
+	ClipboardPreviewSide   = 640 // 图片预览解码后的最大边长
+	ClipboardPreviewHeight = 190 // 图片预览框高度
 )
 
 // 圆角。

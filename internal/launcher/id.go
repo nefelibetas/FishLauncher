@@ -36,3 +36,8 @@ func FileId(path string) ItemId {
 func BookmarkId(id string) ItemId {
 	return ItemId("bookmark:" + id)
 }
+
+// ClipboardId 返回剪贴板历史条目的条目 ID。
+func ClipboardId(id string) ItemId {
+	return ItemId("clipboard:" + id)
+}

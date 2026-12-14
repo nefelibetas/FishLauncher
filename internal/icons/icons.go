@@ -25,6 +25,8 @@ var (
 	Web = must("globe")
 	// Clipboard 表示剪贴板模式。
 	Clipboard = must("clipboard")
+	// Image 表示图片内容。
+	Image = must("image")
 	// Back 是返回默认搜索模式的箭头，位于模式图标左侧。
 	Back = must("arrow-left")
 	// ChevronDown 表示展开更多选项。

@@ -481,3 +481,259 @@ func WindowsSettings() string {
 func (msgs Messages) WindowsSettings() string {
 	return Catalog.Format(msgs.locale, "windowsSettings", nil)
 }
+
+// ClipboardEmpty says "暂无剪贴板历史"
+// in the language the app shows.
+//
+// 剪贴板模式没有历史记录时的空态提示。
+func ClipboardEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).ClipboardEmpty() })
+}
+
+// ClipboardEmpty says "暂无剪贴板历史"
+// in the language of msgs.
+//
+// 剪贴板模式没有历史记录时的空态提示。
+func (msgs Messages) ClipboardEmpty() string {
+	return Catalog.Format(msgs.locale, "clipboardEmpty", nil)
+}
+
+// ClipboardText says "文本"
+// in the language the app shows.
+//
+// 剪贴板历史中文本条目的类型名称。
+func ClipboardText() string {
+	return i18n.Say(func(l string) string { return In(l).ClipboardText() })
+}
+
+// ClipboardText says "文本"
+// in the language of msgs.
+//
+// 剪贴板历史中文本条目的类型名称。
+func (msgs Messages) ClipboardText() string {
+	return Catalog.Format(msgs.locale, "clipboardText", nil)
+}
+
+// ClipboardImage says "图片"
+// in the language the app shows.
+//
+// 剪贴板历史中图片条目的类型名称。
+func ClipboardImage() string {
+	return i18n.Say(func(l string) string { return In(l).ClipboardImage() })
+}
+
+// ClipboardImage says "图片"
+// in the language of msgs.
+//
+// 剪贴板历史中图片条目的类型名称。
+func (msgs Messages) ClipboardImage() string {
+	return Catalog.Format(msgs.locale, "clipboardImage", nil)
+}
+
+// ClipboardFiles says "文件"
+// in the language the app shows.
+//
+// 剪贴板历史中文件条目的类型名称。
+func ClipboardFiles() string {
+	return i18n.Say(func(l string) string { return In(l).ClipboardFiles() })
+}
+
+// ClipboardFiles says "文件"
+// in the language of msgs.
+//
+// 剪贴板历史中文件条目的类型名称。
+func (msgs Messages) ClipboardFiles() string {
+	return Catalog.Format(msgs.locale, "clipboardFiles", nil)
+}
+
+// ClipboardOther says "其他"
+// in the language the app shows.
+//
+// 剪贴板历史中无法归类的条目类型名称。
+func ClipboardOther() string {
+	return i18n.Say(func(l string) string { return In(l).ClipboardOther() })
+}
+
+// ClipboardOther says "其他"
+// in the language of msgs.
+//
+// 剪贴板历史中无法归类的条目类型名称。
+func (msgs Messages) ClipboardOther() string {
+	return Catalog.Format(msgs.locale, "clipboardOther", nil)
+}
+
+// ClipboardLoadingPreview says "正在加载预览…"
+// in the language the app shows.
+//
+// 剪贴板图片预览正在解码时的占位文本。
+func ClipboardLoadingPreview() string {
+	return i18n.Say(func(l string) string { return In(l).ClipboardLoadingPreview() })
+}
+
+// ClipboardLoadingPreview says "正在加载预览…"
+// in the language of msgs.
+//
+// 剪贴板图片预览正在解码时的占位文本。
+func (msgs Messages) ClipboardLoadingPreview() string {
+	return Catalog.Format(msgs.locale, "clipboardLoadingPreview", nil)
+}
+
+// ClipboardNoPreview says "无法预览此格式"
+// in the language the app shows.
+//
+// 剪贴板内容无法显示预览时的提示。
+func ClipboardNoPreview() string {
+	return i18n.Say(func(l string) string { return In(l).ClipboardNoPreview() })
+}
+
+// ClipboardNoPreview says "无法预览此格式"
+// in the language of msgs.
+//
+// 剪贴板内容无法显示预览时的提示。
+func (msgs Messages) ClipboardNoPreview() string {
+	return Catalog.Format(msgs.locale, "clipboardNoPreview", nil)
+}
+
+// ClipboardMetadata says "元数据"
+// in the language the app shows.
+//
+// 剪贴板预览中元数据分区的标题。
+func ClipboardMetadata() string {
+	return i18n.Say(func(l string) string { return In(l).ClipboardMetadata() })
+}
+
+// ClipboardMetadata says "元数据"
+// in the language of msgs.
+//
+// 剪贴板预览中元数据分区的标题。
+func (msgs Messages) ClipboardMetadata() string {
+	return Catalog.Format(msgs.locale, "clipboardMetadata", nil)
+}
+
+// ClipboardCapturedAt says "复制时间"
+// in the language the app shows.
+//
+// 剪贴板条目元数据中的时间标签。
+func ClipboardCapturedAt() string {
+	return i18n.Say(func(l string) string { return In(l).ClipboardCapturedAt() })
+}
+
+// ClipboardCapturedAt says "复制时间"
+// in the language of msgs.
+//
+// 剪贴板条目元数据中的时间标签。
+func (msgs Messages) ClipboardCapturedAt() string {
+	return Catalog.Format(msgs.locale, "clipboardCapturedAt", nil)
+}
+
+// ClipboardDimensions says "分辨率"
+// in the language the app shows.
+//
+// 剪贴板图片元数据中的分辨率标签。
+func ClipboardDimensions() string {
+	return i18n.Say(func(l string) string { return In(l).ClipboardDimensions() })
+}
+
+// ClipboardDimensions says "分辨率"
+// in the language of msgs.
+//
+// 剪贴板图片元数据中的分辨率标签。
+func (msgs Messages) ClipboardDimensions() string {
+	return Catalog.Format(msgs.locale, "clipboardDimensions", nil)
+}
+
+// ClipboardSize says "大小"
+// in the language the app shows.
+//
+// 剪贴板条目元数据中的大小标签。
+func ClipboardSize() string {
+	return i18n.Say(func(l string) string { return In(l).ClipboardSize() })
+}
+
+// ClipboardSize says "大小"
+// in the language of msgs.
+//
+// 剪贴板条目元数据中的大小标签。
+func (msgs Messages) ClipboardSize() string {
+	return Catalog.Format(msgs.locale, "clipboardSize", nil)
+}
+
+// ClipboardFileCount says "文件数"
+// in the language the app shows.
+//
+// 剪贴板文件条目元数据中的文件数量标签。
+func ClipboardFileCount() string {
+	return i18n.Say(func(l string) string { return In(l).ClipboardFileCount() })
+}
+
+// ClipboardFileCount says "文件数"
+// in the language of msgs.
+//
+// 剪贴板文件条目元数据中的文件数量标签。
+func (msgs Messages) ClipboardFileCount() string {
+	return Catalog.Format(msgs.locale, "clipboardFileCount", nil)
+}
+
+// ClipboardTotalSize says "总大小"
+// in the language the app shows.
+//
+// 剪贴板文件条目元数据中的总大小标签。
+func ClipboardTotalSize() string {
+	return i18n.Say(func(l string) string { return In(l).ClipboardTotalSize() })
+}
+
+// ClipboardTotalSize says "总大小"
+// in the language of msgs.
+//
+// 剪贴板文件条目元数据中的总大小标签。
+func (msgs Messages) ClipboardTotalSize() string {
+	return Catalog.Format(msgs.locale, "clipboardTotalSize", nil)
+}
+
+// ClipboardCharacters says "字符数"
+// in the language the app shows.
+//
+// 剪贴板文本元数据中的字符数量标签。
+func ClipboardCharacters() string {
+	return i18n.Say(func(l string) string { return In(l).ClipboardCharacters() })
+}
+
+// ClipboardCharacters says "字符数"
+// in the language of msgs.
+//
+// 剪贴板文本元数据中的字符数量标签。
+func (msgs Messages) ClipboardCharacters() string {
+	return Catalog.Format(msgs.locale, "clipboardCharacters", nil)
+}
+
+// ClipboardLines says "行数"
+// in the language the app shows.
+//
+// 剪贴板文本元数据中的行数标签。
+func ClipboardLines() string {
+	return i18n.Say(func(l string) string { return In(l).ClipboardLines() })
+}
+
+// ClipboardLines says "行数"
+// in the language of msgs.
+//
+// 剪贴板文本元数据中的行数标签。
+func (msgs Messages) ClipboardLines() string {
+	return Catalog.Format(msgs.locale, "clipboardLines", nil)
+}
+
+// ClipboardFileMissing says "文件已不存在"
+// in the language the app shows.
+//
+// 剪贴板文件历史中的文件已被移动或删除时的提示。
+func ClipboardFileMissing() string {
+	return i18n.Say(func(l string) string { return In(l).ClipboardFileMissing() })
+}
+
+// ClipboardFileMissing says "文件已不存在"
+// in the language of msgs.
+//
+// 剪贴板文件历史中的文件已被移动或删除时的提示。
+func (msgs Messages) ClipboardFileMissing() string {
+	return Catalog.Format(msgs.locale, "clipboardFileMissing", nil)
+}
