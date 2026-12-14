@@ -2,6 +2,8 @@
 	"@@locale": "en",
 	"search": "Search",
 	"searchEngine": "Search engine",
+	"webSearchPlaceholder": "Type a keyword and press Enter to search the web",
+	"webSearchHint": "Press Enter to search with {engine}",
 	"loadingApps": "Loading apps…",
 	"noResults": "No results",
 	"typeToSearch": "Type to search",

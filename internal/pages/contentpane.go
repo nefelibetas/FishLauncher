@@ -20,12 +20,13 @@ import (
 // 它只通过信号与外部通信：query 和 searchMode 决定展示动作项还是搜索结果，
 // actions、results 是两种列表的数据，selected 与 app 共享当前选中项。
 type ContentPane struct {
-	query      *ui.Signal[string]
-	searchMode *ui.Signal[launcher.SearchMode]
-	actions    *ui.Signal[[]launcher.ContentItem]
-	results    *ui.Signal[[]launcher.ContentItem]
-	selected   *ui.Signal[launcher.ItemId]
-	loading    *ui.Signal[bool]
+	query        *ui.Signal[string]
+	searchMode   *ui.Signal[launcher.SearchMode]
+	searchEngine *ui.Signal[string]
+	actions      *ui.Signal[[]launcher.ContentItem]
+	results      *ui.Signal[[]launcher.ContentItem]
+	selected     *ui.Signal[launcher.ItemId]
+	loading      *ui.Signal[bool]
 	// activate 在点击行或按 Enter 时调用；app 在这里启动应用。
 	activate func(launcher.ContentItem)
 	// icon 在行第一次出现时创建并返回该键的图标信号，同时开始加载。
@@ -34,12 +35,13 @@ type ContentPane struct {
 	list *ui.ListElement[launcher.ContentItem, launcher.ItemId]
 }
 
-// NewContentPane 连接 app 创建并持有的信号：query、searchMode、actions、
-// results、loading 由 app 写，selected 由键盘导航写入；activate 和 icon
-// 由 app 提供。
+// NewContentPane 连接 app 创建并持有的信号：query、searchMode、searchEngine、
+// actions、results、loading 由 app 写，selected 由键盘导航写入；activate
+// 和 icon 由 app 提供。
 func NewContentPane(
 	query *ui.Signal[string],
 	searchMode *ui.Signal[launcher.SearchMode],
+	searchEngine *ui.Signal[string],
 	actions *ui.Signal[[]launcher.ContentItem],
 	results *ui.Signal[[]launcher.ContentItem],
 	selected *ui.Signal[launcher.ItemId],
@@ -48,14 +50,15 @@ func NewContentPane(
 	icon func(string) *ui.Signal[ui.ImageSource],
 ) *ContentPane {
 	return &ContentPane{
-		query:      query,
-		searchMode: searchMode,
-		actions:    actions,
-		results:    results,
-		selected:   selected,
-		loading:    loading,
-		activate:   activate,
-		icon:       icon,
+		query:        query,
+		searchMode:   searchMode,
+		searchEngine: searchEngine,
+		actions:      actions,
+		results:      results,
+		selected:     selected,
+		loading:      loading,
+		activate:     activate,
+		icon:         icon,
 	}
 }
 
@@ -90,8 +93,17 @@ func (contentPane *ContentPane) View() ui.Element {
 		// 有结果时只构建列表；空态用一个居中的图标加文本填满内容区。
 		ui.Show(contentPane.emptyStateShown, func() {
 			ui.Column().Style(design.EmptyState).Children(func() {
-				// 空态保持挂载时，加载中与无结果之间要跟着信号切换。
-				ui.Icon(func() *ui.SVG { return contentPane.emptyIcon() }).Style(design.EmptyStateIcon)
+				// 空态保持挂载时，加载中、无结果与网页提示之间要跟着信号切换。
+				ui.Icon(func() *ui.SVG { return contentPane.emptyIcon() }).Style(
+					design.EmptyStateIcon,
+					// 网页模式下提示图标使用搜索引擎的品牌色。
+					style.Dynamic(func() style.Attr {
+						if contentPane.webTyping() {
+							return style.TextColor(launcher.SearchEngineByID(contentPane.searchEngine.Get()).IconColor)
+						}
+						return style.Attr{}
+					}),
+				)
 				ui.Text(func() string { return contentPane.emptyText() }).Style(design.EmptyStateText)
 			})
 		}, func() {
@@ -153,15 +165,27 @@ func (contentPane *ContentPane) loadingApps() bool {
 		len(contentPane.results.Get()) == 0
 }
 
-// emptyStateShown 报告是否显示空态：加载中或没有任何条目时。
+// webTyping 报告网页模式正在输入关键词。此时按 Enter 直接搜索，内容区
+// 显示按 Enter 搜索的提示。
+func (contentPane *ContentPane) webTyping() bool {
+	return contentPane.searchMode.Get() == launcher.ModeWeb &&
+		strings.TrimSpace(contentPane.query.Get()) != ""
+}
+
+// emptyStateShown 报告是否显示空态：加载中、网页模式正在输入或有查询但
+// 没有任何条目时。
 func (contentPane *ContentPane) emptyStateShown() bool {
 	return contentPane.loadingApps() || len(contentPane.visibleItems()) == 0
 }
 
-// emptyIcon 是空态的图标：加载应用时用应用图标，其余用当前模式或搜索。
+// emptyIcon 是空态的图标：加载应用时用应用图标，网页模式用搜索引擎图标，
+// 其余用当前模式或搜索。
 func (contentPane *ContentPane) emptyIcon() *ui.SVG {
 	if contentPane.loadingApps() {
 		return icons.Apps
+	}
+	if contentPane.webTyping() {
+		return launcher.SearchEngineByID(contentPane.searchEngine.Get()).Icon
 	}
 	if contentPane.query.Get() == "" {
 		return launcher.ModeIcon(contentPane.searchMode.Get())
@@ -174,6 +198,9 @@ func (contentPane *ContentPane) emptyText() string {
 	switch {
 	case contentPane.loadingApps():
 		return locales.LoadingApps()
+	case contentPane.webTyping():
+		engine := launcher.SearchEngineByID(contentPane.searchEngine.Get())
+		return locales.WebSearchHint(engine.Name)
 	case contentPane.query.Get() == "":
 		return locales.TypeToSearch()
 	default:

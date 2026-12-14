@@ -66,6 +66,38 @@ func (msgs Messages) SearchEngine() string {
 	return Catalog.Format(msgs.locale, "searchEngine", nil)
 }
 
+// WebSearchPlaceholder says "输入关键词后按 Enter 搜索网页"
+// in the language the app shows.
+//
+// 网页模式下输入框的占位文本，提示按 Enter 开始搜索。
+func WebSearchPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).WebSearchPlaceholder() })
+}
+
+// WebSearchPlaceholder says "输入关键词后按 Enter 搜索网页"
+// in the language of msgs.
+//
+// 网页模式下输入框的占位文本，提示按 Enter 开始搜索。
+func (msgs Messages) WebSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "webSearchPlaceholder", nil)
+}
+
+// WebSearchHint says "按 Enter 用 {engine} 搜索"
+// in the language the app shows.
+//
+// 网页模式输入关键词后的空态提示，填入搜索引擎名称。
+func WebSearchHint(engine string) string {
+	return i18n.Say(func(l string) string { return In(l).WebSearchHint(engine) })
+}
+
+// WebSearchHint says "按 Enter 用 {engine} 搜索"
+// in the language of msgs.
+//
+// 网页模式输入关键词后的空态提示，填入搜索引擎名称。
+func (msgs Messages) WebSearchHint(engine string) string {
+	return Catalog.Format(msgs.locale, "webSearchHint", map[string]any{"engine": engine})
+}
+
 // LoadingApps says "正在加载应用…"
 // in the language the app shows.
 //

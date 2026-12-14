@@ -3,6 +3,7 @@ package app
 
 import (
 	"log"
+	"strings"
 	"time"
 
 	"fishlauncher/internal/apps"
@@ -88,7 +89,7 @@ func NewLauncher() *FishLauncher {
 		func() float64 { return launcher.iconScale },
 	)
 	launcher.contentPane = pages.NewContentPane(
-		query, searchMode, actions, results, selected, launcher.Apps.Loading,
+		query, searchMode, searchEngine, actions, results, selected, launcher.Apps.Loading,
 		launcher.activateItem, launcher.Apps.Icon,
 	)
 	launcher.inputPane = pages.NewInputPane(query, searchMode, searchEngine, launcher.activateSelected, launcher.hide)
@@ -97,11 +98,7 @@ func NewLauncher() *FishLauncher {
 
 // View 是窗口的根布局：搜索栏、分隔线、内容区。
 func (l *FishLauncher) View() {
-	l.Apps.WatchResults(
-		func() string { return l.Query.Get() },
-		func() launcher.SearchMode { return l.SearchMode.Get() },
-		l.Results,
-	)
+	l.watchResults()
 	// 亚克力材质只从透明的根元素后面透出；没有材质时保留主题背景。
 	c := ui.Current()
 	vibrant := c.Vibrancy()
@@ -122,6 +119,32 @@ func (l *FishLauncher) View() {
 // 语言切换后需要重新生成。
 func buildActionItems() []launcher.ContentItem {
 	return launcher.ActionItems()
+}
+
+// watchResults 按搜索模式生成结果：默认模式查应用，网页模式按 Enter 直接
+// 打开浏览器，不在列表里生成建议行；其他模式暂未实现。
+func (l *FishLauncher) watchResults() {
+	type state struct {
+		query   string
+		mode    launcher.SearchMode
+		version int
+	}
+	ui.Watch(
+		func() state {
+			return state{
+				query:   l.Query.Get(),
+				mode:    l.SearchMode.Get(),
+				version: l.Apps.Version.Get(),
+			}
+		},
+		func(s state, _ state) {
+			var items []launcher.ContentItem
+			if s.mode == launcher.ModeApps {
+				items = l.Apps.Search(s.query, s.mode)
+			}
+			l.Results.Set(items)
+		},
+	)
 }
 
 // panelSize 按显示器工作区的比例计算面板大小，并夹在最小与最大宽度之间；
@@ -223,9 +246,22 @@ func (launcher *FishLauncher) Ready() {
 	go launcher.Apps.Poll()
 }
 
-// activateSelected 激活当前选中项，供输入框的 Enter 使用。
-func (launcher *FishLauncher) activateSelected() {
-	launcher.contentPane.ActivateSelected()
+// activateSelected 处理输入框的 Enter：网页模式直接用默认浏览器搜索，
+// 其余模式激活列表中的选中项。
+func (l *FishLauncher) activateSelected() {
+	if l.SearchMode.Peek() == launcher.ModeWeb {
+		query := strings.TrimSpace(l.Query.Peek())
+		if query == "" {
+			return
+		}
+		target := launcher.SearchEngineByID(l.SearchEngine.Peek()).SearchURL(query)
+		// 隐藏前取 UI 上下文，隐藏后仍用它交给系统浏览器打开。
+		context := ui.Current()
+		l.hide()
+		context.OpenURL(target)
+		return
+	}
+	l.contentPane.ActivateSelected()
 }
 
 // activateItem 启动选中的应用，或执行动作项对应的系统动作。
@@ -236,6 +272,13 @@ func (l *FishLauncher) activateItem(item launcher.ContentItem) {
 			l.inputPane.Focus()
 		}
 	}()
+	// 搜索模式动作只切换模式，不隐藏面板；输入框继续持有焦点。
+	for _, mode := range launcher.AllModes {
+		if item.Id == launcher.ActionModeId(mode) {
+			l.SearchMode.Set(mode)
+			return
+		}
+	}
 	// 系统动作不是应用，先按 ID 分发；打开前同样先隐藏面板。
 	switch item.Id {
 	case launcher.ActionControlPanel:

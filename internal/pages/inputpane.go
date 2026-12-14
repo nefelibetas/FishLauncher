@@ -56,13 +56,13 @@ func (inputPane *InputPane) View() ui.Element {
 			ui.Row().Style(design.SearchPrefix).Children(func() {
 				ui.Show(inputPane.offDefaultMode, func() {
 					ui.Icon(icons.Back).Style(design.SearchIcon).OnClick(func() {
-						// todo: 退出到默认状态
+						inputPane.searchMode.Set(launcher.DefaultMode)
 					})
 				})
 				ui.Icon(inputPane.modeIcon).Style(design.SearchIcon)
 			})
 			inputPane.input = ui.TextInput(inputPane.query).
-				Placeholder(locales.Search).
+				Placeholder(inputPane.placeholder).
 				OnSubmit(func() {
 					if inputPane.onSubmit != nil {
 						inputPane.onSubmit()
@@ -131,6 +131,15 @@ func (inputPane *InputPane) searchEngineSelect() ui.Element {
 // isWebSearchMode 报告当前是否为网页搜索模式；只有该模式显示引擎选择器。
 func (inputPane *InputPane) isWebSearchMode() bool {
 	return inputPane.searchMode.Get() == launcher.ModeWeb
+}
+
+// placeholder 返回输入框的占位文本：网页模式提示按 Enter 搜索，其余模式
+// 使用普通的搜索提示。它是一个绑定，模式变化时随之更新。
+func (inputPane *InputPane) placeholder() string {
+	if inputPane.isWebSearchMode() {
+		return locales.WebSearchPlaceholder()
+	}
+	return locales.Search()
 }
 
 // offDefaultMode 报告当前搜索模式是否不是默认模式；不是时在模式图标左侧显示返回箭头。

@@ -8,6 +8,14 @@
 	"@searchEngine": {
 		"description": "网页模式下搜索引擎选择器的辅助功能名称。"
 	},
+	"webSearchPlaceholder": "输入关键词后按 Enter 搜索网页",
+	"@webSearchPlaceholder": {
+		"description": "网页模式下输入框的占位文本，提示按 Enter 开始搜索。"
+	},
+	"webSearchHint": "按 Enter 用 {engine} 搜索",
+	"@webSearchHint": {
+		"description": "网页模式输入关键词后的空态提示，填入搜索引擎名称。"
+	},
 	"loadingApps": "正在加载应用…",
 	"@loadingApps": {
 		"description": "应用列表正在加载时的提示。"

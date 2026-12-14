@@ -131,24 +131,6 @@ func (c *Catalog) Poll() {
 	}
 }
 
-// WatchResults 在查询、模式或应用列表变化时重建搜索结果。写入 Results
-// 放在 Watch 的 apply 里，符合 MyGo 对信号写入位置的要求。
-func (c *Catalog) WatchResults(query func() string, mode func() launcher.SearchMode, results *ui.Signal[[]launcher.ContentItem]) {
-	type state struct {
-		query   string
-		mode    launcher.SearchMode
-		version int
-	}
-	ui.Watch(
-		func() state {
-			return state{query: query(), mode: mode(), version: c.Version.Get()}
-		},
-		func(s state, _ state) {
-			results.Set(c.Search(s.query, s.mode))
-		},
-	)
-}
-
 // buildIndex 为一批应用建立拼音索引和 ID 查找表；由 Load 的 goroutine
 // 调用，返回值在主线程发布后只读。
 func buildIndex(found []mygo.InstalledApp) (*search.Index[launcher.ItemId], map[launcher.ItemId]mygo.InstalledApp) {

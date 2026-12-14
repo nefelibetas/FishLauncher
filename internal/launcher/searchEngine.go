@@ -1,6 +1,10 @@
 package launcher
 
 import (
+	"fmt"
+	"net/url"
+	"strings"
+
 	"fishlauncher/internal/design"
 	"fishlauncher/internal/icons"
 
@@ -43,4 +47,9 @@ func SearchEngineByID(id string) SearchEngine {
 		}
 	}
 	return SearchEngines[0]
+}
+
+// SearchURL 把 trim 后的关键词编码后填入引擎的 URL 模板。
+func (engine SearchEngine) SearchURL(query string) string {
+	return fmt.Sprintf(engine.URL, url.QueryEscape(strings.TrimSpace(query)))
 }
