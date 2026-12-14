@@ -66,6 +66,54 @@ func (msgs Messages) SearchEngine() string {
 	return Catalog.Format(msgs.locale, "searchEngine", nil)
 }
 
+// LoadingApps says "正在加载应用…"
+// in the language the app shows.
+//
+// 应用列表正在加载时的提示。
+func LoadingApps() string {
+	return i18n.Say(func(l string) string { return In(l).LoadingApps() })
+}
+
+// LoadingApps says "正在加载应用…"
+// in the language of msgs.
+//
+// 应用列表正在加载时的提示。
+func (msgs Messages) LoadingApps() string {
+	return Catalog.Format(msgs.locale, "loadingApps", nil)
+}
+
+// NoResults says "没有结果"
+// in the language the app shows.
+//
+// 搜索没有匹配项时的提示。
+func NoResults() string {
+	return i18n.Say(func(l string) string { return In(l).NoResults() })
+}
+
+// NoResults says "没有结果"
+// in the language of msgs.
+//
+// 搜索没有匹配项时的提示。
+func (msgs Messages) NoResults() string {
+	return Catalog.Format(msgs.locale, "noResults", nil)
+}
+
+// TypeToSearch says "输入关键词搜索"
+// in the language the app shows.
+//
+// 进入某个搜索模式但还没有输入时的空态提示。
+func TypeToSearch() string {
+	return i18n.Say(func(l string) string { return In(l).TypeToSearch() })
+}
+
+// TypeToSearch says "输入关键词搜索"
+// in the language of msgs.
+//
+// 进入某个搜索模式但还没有输入时的空态提示。
+func (msgs Messages) TypeToSearch() string {
+	return Catalog.Format(msgs.locale, "typeToSearch", nil)
+}
+
 // Open says "打开"
 // in the language the app shows.
 //

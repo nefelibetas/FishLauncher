@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"fishlauncher/internal/design"
+	"fishlauncher/internal/icons"
 	"fishlauncher/internal/launcher"
+	"fishlauncher/locales"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -23,16 +25,27 @@ type ContentPane struct {
 	actions    *ui.Signal[[]launcher.ContentItem]
 	results    *ui.Signal[[]launcher.ContentItem]
 	selected   *ui.Signal[launcher.ItemId]
+	loading    *ui.Signal[bool]
+	// activate 在点击行或按 Enter 时调用；app 在这里启动应用。
+	activate func(launcher.ContentItem)
+	// icon 在行第一次出现时创建并返回该键的图标信号，同时开始加载。
+	icon func(string) *ui.Signal[ui.ImageSource]
+	// list 是当前列表，用来把选中项滚动到可见位置。
+	list *ui.ListElement[launcher.ContentItem, launcher.ItemId]
 }
 
-// NewContentPane 连接 app 创建并持有的信号：前四个只读，selected 由键盘
-// 导航写入，app 也用它读取当前选中项。
+// NewContentPane 连接 app 创建并持有的信号：query、searchMode、actions、
+// results、loading 由 app 写，selected 由键盘导航写入；activate 和 icon
+// 由 app 提供。
 func NewContentPane(
 	query *ui.Signal[string],
 	searchMode *ui.Signal[launcher.SearchMode],
 	actions *ui.Signal[[]launcher.ContentItem],
 	results *ui.Signal[[]launcher.ContentItem],
 	selected *ui.Signal[launcher.ItemId],
+	loading *ui.Signal[bool],
+	activate func(launcher.ContentItem),
+	icon func(string) *ui.Signal[ui.ImageSource],
 ) *ContentPane {
 	return &ContentPane{
 		query:      query,
@@ -40,10 +53,13 @@ func NewContentPane(
 		actions:    actions,
 		results:    results,
 		selected:   selected,
+		loading:    loading,
+		activate:   activate,
+		icon:       icon,
 	}
 }
 
-// View 建立列表、键盘导航和选中项。
+// View 建立虚拟化列表、键盘导航和选中项。
 //
 // ↑/↓ 注册为窗口快捷键：单行输入框不消费这两个键，所以焦点留在搜索框时也
 // 能移动选中项。←/→ 不注册，交给 TextInput 原生的光标移动。
@@ -70,11 +86,40 @@ func (contentPane *ContentPane) View() ui.Element {
 			contentPane.selected.Set(want)
 		},
 	)
-	return ui.ScrollView().Style(design.Content).Children(func() {
-		ui.For(contentPane.visibleItems, func(item launcher.ContentItem) launcher.ItemId {
-			return item.Id
-		}, func(item launcher.ContentItem) {
-			contentPane.contentItem(item)
+	return ui.Column().Style(design.Content).Children(func() {
+		// 有结果时只构建列表；空态用一个居中的图标加文本填满内容区。
+		ui.Show(contentPane.emptyStateShown, func() {
+			ui.Column().Style(design.EmptyState).Children(func() {
+				// 空态保持挂载时，加载中与无结果之间要跟着信号切换。
+				ui.Icon(func() *ui.SVG { return contentPane.emptyIcon() }).Style(design.EmptyStateIcon)
+				ui.Text(func() string { return contentPane.emptyText() }).Style(design.EmptyStateText)
+			})
+		}, func() {
+			contentPane.list = ui.List(
+				contentPane.visibleItems,
+				func(item launcher.ContentItem) launcher.ItemId { return item.Id },
+				contentPane.rowContent,
+			).
+				Select(contentPane.selected).
+				OnActivate(contentPane.activateItem).
+				RowLabel(func(item launcher.ContentItem) string { return item.Name }).
+				RowStyle(design.Row).
+				Style(style.Grow(1))
+			// 内容超出时一直显示滚动条，方便看出当前浏览位置。
+			contentPane.list.KeepScrollbars(true)
+			// 选中项变化时把它滚进视野；默认只在看不见时滚动，可见的行不动。
+			ui.Watch(
+				func() int {
+					return slices.IndexFunc(contentPane.visibleItems(), func(item launcher.ContentItem) bool {
+						return item.Id == contentPane.selected.Get()
+					})
+				},
+				func(index, _ int) {
+					if index >= 0 && contentPane.list != nil {
+						contentPane.list.ScrollTo(index, 0)
+					}
+				},
+			)
 		})
 	})
 }
@@ -96,6 +141,61 @@ func (contentPane *ContentPane) visibleItems() []launcher.ContentItem {
 	return nil
 }
 
+// loadingApps 报告是否正在加载应用结果。只有默认模式、Query 非空时显示，
+// 因为动作项不依赖应用列表。
+func (contentPane *ContentPane) loadingApps() bool {
+	return contentPane.loading.Get() &&
+		contentPane.searchMode.Get() == launcher.DefaultMode &&
+		contentPane.query.Get() != "" &&
+		len(contentPane.results.Get()) == 0
+}
+
+// emptyStateShown 报告是否显示空态：加载中或没有任何条目时。
+func (contentPane *ContentPane) emptyStateShown() bool {
+	return contentPane.loadingApps() || len(contentPane.visibleItems()) == 0
+}
+
+// emptyIcon 是空态的图标：加载应用时用应用图标，其余用当前模式或搜索。
+func (contentPane *ContentPane) emptyIcon() *ui.SVG {
+	if contentPane.loadingApps() {
+		return icons.Apps
+	}
+	if contentPane.query.Get() == "" {
+		return launcher.ModeIcon(contentPane.searchMode.Get())
+	}
+	return icons.Search
+}
+
+// emptyText 是空态的提示文本。
+func (contentPane *ContentPane) emptyText() string {
+	switch {
+	case contentPane.loadingApps():
+		return locales.LoadingApps()
+	case contentPane.query.Get() == "":
+		return locales.TypeToSearch()
+	default:
+		return locales.NoResults()
+	}
+}
+
+// ActivateSelected 激活当前选中项，供输入框的 Enter 调用。
+func (contentPane *ContentPane) ActivateSelected() {
+	selected := contentPane.selected.Peek()
+	for _, item := range contentPane.visibleItems() {
+		if item.Id == selected {
+			contentPane.activateItem(item)
+			return
+		}
+	}
+}
+
+// activateItem 把行的激活交给 app；app 决定是启动应用还是执行其他动作。
+func (contentPane *ContentPane) activateItem(item launcher.ContentItem) {
+	if contentPane.activate != nil {
+		contentPane.activate(item)
+	}
+}
+
 // moveSelection 把选中项移动 delta 格（+1 向下，-1 向上）。没有选中项时
 // 向下选第一项、向上选最后一项，到两端后环绕。
 func (contentPane *ContentPane) moveSelection(delta int) {
@@ -114,44 +214,51 @@ func (contentPane *ContentPane) moveSelection(delta int) {
 	contentPane.selected.Set(items[next].Id)
 }
 
-// contentItem 是一行：左侧图标，中间名称与路径，右侧更新时间与大小。
-// 路径为空时不显示；Size 为 -1、时间为零值时不显示对应项。
-func (contentPane *ContentPane) contentItem(contentItem launcher.ContentItem) ui.Element {
-	// 选中底色用绑定，只随 selected 重绘相关的行。
-	row := ui.Row().Style(design.Row).Style(style.Dynamic(func() style.Attr {
-		if contentPane.selected.Get() == contentItem.Id {
-			return design.RowSelected
-		}
-		return style.Attr{}
-	})).Children(func() {
-		contentIcon(contentItem.Icon, contentItem.IconColor)
-		ui.Column().Style(design.RowBody).Children(func() {
-			ui.Text(contentItem.Name).Style(design.RowTitle)
-			if path := strings.TrimSpace(contentItem.Path); path != "" {
-				ui.Text(path).Style(design.RowDetail)
-			}
-		})
-		if contentItem.Size >= 0 || !contentItem.LatestTime.IsZero() {
-			ui.Column().Style(design.RowMeta).Children(func() {
-				if !contentItem.LatestTime.IsZero() {
-					ui.Text(formatTime(contentItem.LatestTime)).Style(design.RowMetaText)
-				}
-				if contentItem.Size >= 0 {
-					ui.Text(formatSize(contentItem.Size)).Style(design.RowMetaText)
-				}
-			})
+// rowContent 是一行：左侧图标，中间名称与路径，右侧更新时间与大小。
+// 路径为空时不显示；Size 为 -1、时间为零值时不显示对应项。行的外框、
+// 内边距、hover 与选中底色由 List 的 RowStyle 负责。
+func (contentPane *ContentPane) rowContent(contentItem launcher.ContentItem, row ui.ListRow) {
+	// 单击与 Enter/双击走同一个激活入口。
+	row.Element().OnClick(func() { contentPane.activateItem(contentItem) })
+	contentPane.rowIcon(contentItem)
+	ui.Column().Style(design.RowBody).Children(func() {
+		ui.Text(contentItem.Name).Style(design.RowTitle)
+		if path := strings.TrimSpace(contentItem.Path); path != "" {
+			ui.Text(path).Style(design.RowDetail)
 		}
 	})
-	// 选中项变化时把它滚进视野；默认只在看不见时滚动，可见的行不动。
-	ui.Watch(
-		func() bool { return contentPane.selected.Get() == contentItem.Id },
-		func(on, _ bool) {
-			if on {
-				row.ScrollIntoView(ui.ScrollIntoViewOptions{})
+	if contentItem.Size >= 0 || !contentItem.LatestTime.IsZero() {
+		ui.Column().Style(design.RowMeta).Children(func() {
+			if !contentItem.LatestTime.IsZero() {
+				ui.Text(formatTime(contentItem.LatestTime)).Style(design.RowMetaText)
 			}
-		},
-	)
-	return row
+			if contentItem.Size >= 0 {
+				ui.Text(formatSize(contentItem.Size)).Style(design.RowMetaText)
+			}
+		})
+	}
+}
+
+// rowIcon 优先显示异步图标：行第一次出现时才创建该键的图标信号并开始
+// 加载，图片到达前用应用图标占位。静态图标按 IconColor 上色，位图保留
+// 自身颜色。
+func (contentPane *ContentPane) rowIcon(contentItem launcher.ContentItem) {
+	if contentItem.IconKey == "" || contentPane.icon == nil {
+		contentIcon(contentItem.Icon, contentItem.IconColor)
+		return
+	}
+	// List 只构建可见行，所以这里也只创建和加载真正会显示的图标信号。
+	sig := contentPane.icon(contentItem.IconKey)
+	if sig == nil {
+		contentIcon(contentItem.Icon, contentItem.IconColor)
+		return
+	}
+	ui.Image(func() ui.ImageSource {
+		if src := sig.Get(); src != nil {
+			return src
+		}
+		return icons.Apps
+	}).Style(design.RowIcon)
 }
 
 // formatTime 按时间自身的时区显示到分钟。
@@ -173,8 +280,8 @@ func formatSize(size int64) string {
 	return fmt.Sprintf("%.1f %cB", float64(size)/float64(div), "KMGTPE"[exp])
 }
 
-// contentIcon 显示条目的图标：SVG 用 Icon，按 IconColor 上色，
-// 零值跟随文本颜色；位图用 Image，保留自身颜色。
+// contentIcon 显示静态图标：SVG 用 Icon，按 color 上色，零值跟随文本
+// 颜色；位图用 Image，保留自身颜色。
 func contentIcon(src ui.ImageSource, color style.Color) {
 	switch icon := src.(type) {
 	case *ui.SVG:

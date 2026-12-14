@@ -19,6 +19,9 @@ type ContentItem struct {
 	// Icon 是行图标，解码一次后复用：应用、文件是 *ui.Bitmap，
 	// 模式、书签是 *ui.SVG；nil 表示没有图标。
 	Icon ui.ImageSource
+	// IconKey 是异步图标的缓存键，如应用路径；行第一次显示时才创建
+	// 图标信号并加载，为空时使用静态 Icon。
+	IconKey string
 	// IconColor 是 SVG 图标的颜色；位图图标自带颜色，忽略它。
 	// 零值跟随文本颜色。
 	IconColor style.Color

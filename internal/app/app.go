@@ -2,8 +2,10 @@
 package app
 
 import (
+	"log"
 	"time"
 
+	"fishlauncher/internal/apps"
 	"fishlauncher/internal/components"
 	"fishlauncher/internal/design"
 	"fishlauncher/internal/launcher"
@@ -40,12 +42,14 @@ type FishLauncher struct {
 	Actions *ui.Signal[[]launcher.ContentItem]
 	// 搜索结果
 	Results *ui.Signal[[]launcher.ContentItem]
+	// 已安装应用目录：列表、搜索和图标缓存
+	Apps *apps.Catalog
+	// 当前显示器缩放，用于计算图标像素尺寸
+	iconScale float64
 	// 网页搜索使用的搜索引擎 Id
 	SearchEngine *ui.Signal[string]
 	// ContentPane选择的ItemId
 	Selected *ui.Signal[launcher.ItemId]
-	// 是否正在检索，供后续结果加载态使用
-	Loading *ui.Signal[bool]
 	// 面板窗口
 	Panel *mygo.Window
 	// 托盘图标；系统不支持时可能为 nil
@@ -67,7 +71,6 @@ func NewLauncher() *FishLauncher {
 	results := ui.NewSignalFunc([]launcher.ContentItem(nil), nil)
 	selected := ui.NewSignal(launcher.ItemId(""))
 	searchEngine := ui.NewSignal(launcher.DefaultSearchEngineId)
-	loading := ui.NewSignal(false)
 	launcher := &FishLauncher{
 		Query:        query,
 		SearchMode:   searchMode,
@@ -75,20 +78,32 @@ func NewLauncher() *FishLauncher {
 		Results:      results,
 		Selected:     selected,
 		SearchEngine: searchEngine,
-		Loading:      loading,
 		Shortcut:     defaultShortcut,
-		inputPane:    pages.NewInputPane(query, searchMode, searchEngine),
-		contentPane:  pages.NewContentPane(query, searchMode, actions, results, selected),
+		iconScale:    1,
 	}
+	launcher.Apps = apps.New(
+		func(fn func()) { launcher.Panel.Update(fn) },
+		func() float64 { return launcher.iconScale },
+	)
+	launcher.contentPane = pages.NewContentPane(
+		query, searchMode, actions, results, selected, launcher.Apps.Loading,
+		launcher.activateItem, launcher.Apps.Icon,
+	)
+	launcher.inputPane = pages.NewInputPane(query, searchMode, searchEngine, launcher.activateSelected)
 	return launcher
 }
 
 // View 是窗口的根布局：搜索栏、分隔线、内容区。
-func (launcher *FishLauncher) View() {
+func (l *FishLauncher) View() {
+	l.Apps.WatchResults(
+		func() string { return l.Query.Get() },
+		func() launcher.SearchMode { return l.SearchMode.Get() },
+		l.Results,
+	)
 	ui.Column().Style(design.Page).Children(func() {
-		launcher.inputPane.View()
+		l.inputPane.View()
 		components.HorizontalSpacer()
-		launcher.contentPane.View()
+		l.contentPane.View()
 	})
 }
 
@@ -125,14 +140,24 @@ func (launcher *FishLauncher) Show() {
 	// 屏幕居中
 	bound := display.Bounds
 	launcher.Panel.SetPosition(bound.X+(bound.Width-w)/2, bound.Y+(bound.Height-h)/2)
+	launcher.iconScale = display.ScaleFactor
+	launcher.Apps.RefreshIfStale()
 	launcher.inputPane.Focus()
 	launcher.Panel.Show()
+}
+
+// hide 隐藏面板并清空本次搜索。查询在退出时清空，下一次打开就是干净的
+// 输入框，而不用等到显示时才重置。
+func (launcher *FishLauncher) hide() {
+	launcher.Query.Set("")
+	launcher.Selected.Set("")
+	launcher.Panel.Hide()
 }
 
 // Toggle 切换面板的显示状态，供全局快捷键和托盘使用。
 func (launcher *FishLauncher) Toggle() {
 	if launcher.Panel.IsVisible() {
-		launcher.Panel.Hide()
+		launcher.hide()
 	} else {
 		launcher.Show()
 	}
@@ -141,10 +166,11 @@ func (launcher *FishLauncher) Toggle() {
 // hideOnBlur 在面板失去焦点时隐藏它，并记下时间供托盘点击判断。
 func (launcher *FishLauncher) hideOnBlur() {
 	launcher.blurredAt = time.Now()
-	launcher.Panel.Hide()
+	launcher.hide()
 }
 
-// Ready 在应用就绪后创建窗口、注册快捷键与托盘，并填充动作项。
+// Ready 在应用就绪后创建窗口、注册快捷键与托盘，填充动作项，并启动应用
+// 列表的加载和刷新。
 func (launcher *FishLauncher) Ready() {
 	w, h := panelSize(mygo.Screen.PrimaryDisplay())
 	// 隐藏创建：首次显示由 Show 负责定位和聚焦。无边框、透明加亚克力，
@@ -171,7 +197,7 @@ func (launcher *FishLauncher) Ready() {
 			return
 		}
 		event.PreventDefault()
-		launcher.Panel.Hide()
+		launcher.hide()
 	})
 	launcher.Panel.OnBlur(launcher.hideOnBlur)
 	// 全局快捷键在应用隐藏时也要生效，所以注册在窗口而不是元素上。
@@ -180,4 +206,31 @@ func (launcher *FishLauncher) Ready() {
 	launcher.Actions.Set(buildActionItems())
 	mygo.App.OnLocaleChanged(func(string) { launcher.Actions.Set(buildActionItems()) })
 	launcher.setUpTray()
+	// 应用列表启动时读一次，之后由定时器刷新（MyGo 没有安装/卸载事件）。
+	launcher.Apps.Load()
+	go launcher.Apps.Poll()
+}
+
+// activateSelected 激活当前选中项，供输入框的 Enter 使用。
+func (launcher *FishLauncher) activateSelected() {
+	launcher.contentPane.ActivateSelected()
+}
+
+// activateItem 启动选中的应用。应用列表之外的动作项暂时不处理。
+func (launcher *FishLauncher) activateItem(item launcher.ContentItem) {
+	// 点击行会让列表拿到焦点；处理完把焦点还给搜索框，继续输入。
+	defer func() {
+		if launcher.inputPane != nil {
+			launcher.inputPane.Focus()
+		}
+	}()
+	app, ok := launcher.Apps.App(item.Id)
+	if !ok {
+		return
+	}
+	// 先隐藏面板，把键盘焦点还给原来的应用，再启动。
+	launcher.hide()
+	if err := mygo.Shell.LaunchApp(app); err != nil {
+		log.Print("launch app: ", err)
+	}
 }

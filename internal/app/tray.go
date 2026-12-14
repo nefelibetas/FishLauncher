@@ -29,7 +29,7 @@ func (launcher *FishLauncher) setUpTray() {
 // 应保持关闭，而不是重新打开。
 func (launcher *FishLauncher) onTrayClick() {
 	if launcher.Panel.IsVisible() {
-		launcher.Panel.Hide()
+		launcher.hide()
 		return
 	}
 	if time.Since(launcher.blurredAt) < trayClickGrace {

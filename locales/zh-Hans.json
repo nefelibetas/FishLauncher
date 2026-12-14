@@ -8,6 +8,18 @@
 	"@searchEngine": {
 		"description": "网页模式下搜索引擎选择器的辅助功能名称。"
 	},
+	"loadingApps": "正在加载应用…",
+	"@loadingApps": {
+		"description": "应用列表正在加载时的提示。"
+	},
+	"noResults": "没有结果",
+	"@noResults": {
+		"description": "搜索没有匹配项时的提示。"
+	},
+	"typeToSearch": "输入关键词搜索",
+	"@typeToSearch": {
+		"description": "进入某个搜索模式但还没有输入时的空态提示。"
+	},
 	"open": "打开",
 	"@open": {
 		"description": "Tray menu item that shows the launcher."

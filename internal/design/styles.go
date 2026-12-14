@@ -94,10 +94,11 @@ var (
 		style.NoShrink(true),
 	)
 
-	// Content 是内容滚动区。
+	// Content 是内容区：占满搜索栏下方剩余的高度，列表自己滚动。
 	Content = style.Of(
 		style.Width(style.Fill),
-		style.Height(style.Fill),
+		style.Grow(1),
+		style.MinHeight(0),
 		style.Padding(SpaceXS, 0),
 	)
 	// Row 是列表行：图标、正文、右侧信息三段式。
@@ -112,9 +113,27 @@ var (
 		style.Radius(RadiusMedium),
 		style.Hover(style.Background(SurfaceHover)),
 	)
-	// RowSelected 是键盘选中的行，盖在普通行之上。
-	RowSelected = style.Of(
-		style.Background(SurfacePressed),
+	// EmptyState 是空列表或加载中的提示：图标在上、文本在下，居中。
+	EmptyState = style.Of(
+		style.Grow(1),
+		style.Width(style.Fill),
+		style.Direction(style.Vertical),
+		style.Align(style.Center),
+		style.Justify(style.Center),
+		style.Gap(SpaceMD),
+		style.Padding(SpaceMD),
+	)
+	// EmptyStateIcon 是空态图标的尺寸与颜色。
+	EmptyStateIcon = style.Of(
+		style.Width(40),
+		style.Height(40),
+		style.TextColor(TextMuted),
+	)
+	// EmptyStateText 是空态提示文本。
+	EmptyStateText = style.Of(
+		style.FontSize(FontBody),
+		style.TextColor(TextMuted),
+		style.TextAlign(style.Center),
 	)
 	// RowIcon 是列表行左侧的图标。
 	RowIcon = style.Of(

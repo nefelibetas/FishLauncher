@@ -19,14 +19,23 @@ type InputPane struct {
 	query        *ui.Signal[string]
 	searchMode   *ui.Signal[launcher.SearchMode]
 	searchEngine *ui.Signal[string]
+	// onSubmit 是 Enter 的处理函数，由 app 决定当前模式要做什么。
+	onSubmit func()
 }
 
-// NewInputPane 连接 app 持有的查询、搜索模式和搜索引擎信号。
-func NewInputPane(query *ui.Signal[string], searchMode *ui.Signal[launcher.SearchMode], searchEngine *ui.Signal[string]) *InputPane {
+// NewInputPane 连接 app 持有的查询、搜索模式和搜索引擎信号，并接收 Enter
+// 的处理函数。
+func NewInputPane(
+	query *ui.Signal[string],
+	searchMode *ui.Signal[launcher.SearchMode],
+	searchEngine *ui.Signal[string],
+	onSubmit func(),
+) *InputPane {
 	return &InputPane{
 		query:        query,
 		searchMode:   searchMode,
 		searchEngine: searchEngine,
+		onSubmit:     onSubmit,
 	}
 }
 
@@ -47,7 +56,11 @@ func (inputPane *InputPane) View() ui.Element {
 			})
 			inputPane.input = ui.TextInput(inputPane.query).
 				Placeholder(locales.Search).
-				OnSubmit(func() {}).
+				OnSubmit(func() {
+					if inputPane.onSubmit != nil {
+						inputPane.onSubmit()
+					}
+				}).
 				Label(locales.Search).
 				Style(design.SearchInput)
 			ui.Show(inputPane.isWebSearchMode, func() {

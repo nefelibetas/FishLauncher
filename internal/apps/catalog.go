@@ -1,0 +1,289 @@
+// Package apps 读取已安装应用、按名称过滤并缓存应用图标。
+package apps
+
+import (
+	"log"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"fishlauncher/internal/design"
+	"fishlauncher/internal/launcher"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+const (
+	// RefreshInterval 是显示面板时重新读取应用列表的间隔。
+	RefreshInterval = 30 * time.Second
+	// pollInterval 是运行期间的轮询间隔；MyGo 没有安装/卸载事件。
+	pollInterval = 5 * time.Minute
+	// iconDelay 让图标等输入停下来再画，避免第一次搜索时和输入抢主线程。
+	iconDelay = 100 * time.Millisecond
+	// pendingIcons 限制等待绘制的图标数量；快速滚动时只保留最近的一批。
+	pendingIcons = 48
+)
+
+// iconSlots 限制同时绘制图标的数量。FileIcon 内部仍要回主线程，
+// 一次加载太多图标会卡住界面。
+var iconSlots = make(chan struct{}, 4)
+
+// Catalog 是已安装应用的缓存：应用列表、加载状态和图标信号。
+type Catalog struct {
+	// Apps 是已安装应用，启动时异步加载，之后定时刷新。
+	Apps *ui.Signal[[]mygo.InstalledApp]
+	// Version 在每次刷新后递增，驱动搜索结果重建。
+	Version *ui.Signal[int]
+	// Loading 表示应用列表正在读取。
+	Loading *ui.Signal[bool]
+
+	// post 把 goroutine 的结果投递回主线程；通常接到 Window.Update。
+	post func(func())
+	// scale 返回当前显示器缩放，用于计算图标像素尺寸。
+	scale func() float64
+
+	lastLoad  time.Time
+	lower     map[string]string
+	icons     map[string]*ui.Signal[ui.ImageSource]
+	pending   map[string]*ui.Signal[ui.ImageSource]
+	iconTimer *time.Timer
+	loading   map[string]bool
+	done      map[string]bool
+}
+
+// New 创建应用目录。post 必须把函数交回主线程执行；scale 返回当前显示
+// 器的缩放因子。
+func New(post func(func()), scale func() float64) *Catalog {
+	if post == nil {
+		post = func(fn func()) { fn() }
+	}
+	if scale == nil {
+		scale = func() float64 { return 1 }
+	}
+	return &Catalog{
+		Apps:    ui.NewSignalFunc([]mygo.InstalledApp(nil), slices.Equal),
+		Version: ui.NewSignal(0),
+		Loading: ui.NewSignal(false),
+		post:    post,
+		scale:   scale,
+		lower:   map[string]string{},
+		icons:   map[string]*ui.Signal[ui.ImageSource]{},
+		pending: map[string]*ui.Signal[ui.ImageSource]{},
+		loading: map[string]bool{},
+		done:    map[string]bool{},
+	}
+}
+
+// Load 异步读取已安装应用。读磁盘放在 goroutine，结果投递给 post 后再
+// 写信号，避免在主线程之外改状态。
+func (c *Catalog) Load() {
+	if c.Loading.Peek() {
+		return
+	}
+	c.Loading.Set(true)
+	c.lastLoad = time.Now()
+	go func() {
+		found, err := mygo.Shell.InstalledApps()
+		if err != nil {
+			log.Print("list apps: ", err)
+		}
+		c.post(func() {
+			if err == nil {
+				c.lower = make(map[string]string, len(found))
+				for _, app := range found {
+					c.lower[app.ID] = strings.ToLower(app.Name)
+				}
+				c.Apps.Set(found)
+				c.Version.Set(c.Version.Peek() + 1)
+			}
+			c.Loading.Set(false)
+		})
+	}()
+}
+
+// RefreshIfStale 在显示面板时按间隔刷新应用列表。
+func (c *Catalog) RefreshIfStale() {
+	if time.Since(c.lastLoad) > RefreshInterval {
+		c.Load()
+	}
+}
+
+// Poll 定时刷新应用列表，让新安装或卸载的应用在运行期间也能更新。
+func (c *Catalog) Poll() {
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
+	for range ticker.C {
+		c.post(c.Load)
+	}
+}
+
+// WatchResults 在查询、模式或应用列表变化时重建搜索结果。写入 Results
+// 放在 Watch 的 apply 里，符合 MyGo 对信号写入位置的要求。
+func (c *Catalog) WatchResults(query func() string, mode func() launcher.SearchMode, results *ui.Signal[[]launcher.ContentItem]) {
+	type state struct {
+		query   string
+		mode    launcher.SearchMode
+		version int
+	}
+	ui.Watch(
+		func() state {
+			return state{query: query(), mode: mode(), version: c.Version.Get()}
+		},
+		func(s state, _ state) {
+			results.Set(c.Search(s.query, s.mode))
+		},
+	)
+}
+
+// Search 按名称过滤已安装应用。InstalledApps 已经按系统显示名排序，这里
+// 只过滤、不重排，也不做相关度评分。
+func (c *Catalog) Search(query string, mode launcher.SearchMode) []launcher.ContentItem {
+	query = strings.TrimSpace(query)
+	if mode != launcher.ModeApps || query == "" {
+		c.clearPendingIcons()
+		return nil
+	}
+	needle := strings.ToLower(query)
+	found := c.Apps.Peek()
+	items := make([]launcher.ContentItem, 0, len(found))
+	for _, app := range found {
+		name, ok := c.lower[app.ID]
+		if !ok {
+			name = strings.ToLower(app.Name)
+		}
+		if !strings.Contains(name, needle) {
+			continue
+		}
+		items = append(items, launcher.ContentItem{
+			Id:      launcher.AppId(app),
+			Name:    app.Name,
+			Size:    -1,
+			IconKey: app.Path,
+		})
+	}
+	// 只保留仍在新结果里的待画图标：旧查询的行已经不会显示，保留的行
+	// 即使没有重建也继续加载。
+	c.prunePending(items)
+	return items
+}
+
+// App 返回条目 ID 对应的应用。
+func (c *Catalog) App(id launcher.ItemId) (mygo.InstalledApp, bool) {
+	for _, app := range c.Apps.Peek() {
+		if launcher.AppId(app) == id {
+			return app, true
+		}
+	}
+	return mygo.InstalledApp{}, false
+}
+
+// Icon 返回路径对应的图标信号并开始加载。它在行第一次显示时调用，所以
+// 只为可见行创建信号；同一路径的信号会复用。
+func (c *Catalog) Icon(path string) *ui.Signal[ui.ImageSource] {
+	if path == "" {
+		return nil
+	}
+	sig, ok := c.icons[path]
+	if !ok {
+		sig = ui.NewSignal[ui.ImageSource](nil)
+		c.icons[path] = sig
+	}
+	if c.done[path] || c.loading[path] {
+		return sig
+	}
+	// 输入期间只登记，停下来后再真正绘制，避免一个个 FileIcon 调用
+	// 在用户打字时回主线程。等待太多时丢掉任意一个；滚动回来会重新登记。
+	if _, ok := c.pending[path]; !ok && len(c.pending) >= pendingIcons {
+		for old := range c.pending {
+			delete(c.pending, old)
+			break
+		}
+	}
+	c.pending[path] = sig
+	if c.iconTimer != nil {
+		c.iconTimer.Stop()
+	}
+	c.iconTimer = time.AfterFunc(iconDelay, func() { c.post(c.flushIcons) })
+	return sig
+}
+
+// prunePending 丢掉不在当前结果里的待画图标。
+func (c *Catalog) prunePending(items []launcher.ContentItem) {
+	if len(c.pending) == 0 {
+		return
+	}
+	keep := make(map[string]bool, len(items))
+	for _, item := range items {
+		if item.IconKey != "" {
+			keep[item.IconKey] = true
+		}
+	}
+	for path := range c.pending {
+		if !keep[path] {
+			delete(c.pending, path)
+		}
+	}
+	if len(c.pending) == 0 && c.iconTimer != nil {
+		c.iconTimer.Stop()
+		c.iconTimer = nil
+	}
+}
+
+// clearPendingIcons 取消上一批等待绘制的图标。
+func (c *Catalog) clearPendingIcons() {
+	if c.iconTimer != nil {
+		c.iconTimer.Stop()
+		c.iconTimer = nil
+	}
+	if len(c.pending) > 0 {
+		c.pending = map[string]*ui.Signal[ui.ImageSource]{}
+	}
+}
+
+// flushIcons 在主线程开始绘制停顿期间登记的图标。
+func (c *Catalog) flushIcons() {
+	c.iconTimer = nil
+	pending := c.pending
+	c.pending = map[string]*ui.Signal[ui.ImageSource]{}
+	for path, sig := range pending {
+		c.loadIcon(sig, path)
+	}
+}
+
+// loadIcon 异步绘制一个图标并写回它的信号。虚拟列表只构建可见行，所以
+// 只有真正显示的应用会走到这里；结果按路径缓存，滚动回来不再重画。
+func (c *Catalog) loadIcon(sig *ui.Signal[ui.ImageSource], path string) {
+	if sig == nil || path == "" || c.loading[path] || c.done[path] {
+		return
+	}
+	c.loading[path] = true
+	size := c.iconPixels()
+	go func() {
+		iconSlots <- struct{}{}
+		defer func() { <-iconSlots }()
+		png, err := mygo.Shell.FileIcon(path, size)
+		var src ui.ImageSource
+		if err == nil {
+			src, err = ui.DecodeImage(png)
+		}
+		if err != nil {
+			log.Printf("app icon %q: %v", path, err)
+		}
+		c.post(func() {
+			sig.Set(src)
+			delete(c.loading, path)
+			c.done[path] = true
+		})
+	}()
+}
+
+// iconPixels 把设计尺寸换算成当前显示器的像素尺寸。
+func (c *Catalog) iconPixels() int {
+	scale := c.scale()
+	if scale <= 0 {
+		scale = 1
+	}
+	return max(1, int(math.Round(float64(design.IconRow)*scale)))
+}
