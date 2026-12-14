@@ -1,8 +1,9 @@
 // Package design 是 FishLauncher 的设计系统。
 //
-// 界面代码从这里取文本样式、颜色、间距、尺寸和圆角，不再直接写裸数字或
-// style.Palette。颜色是 MyGo 主题调色板的别名，自动跟随明暗主题；间距基于
-// 4 DIP 网格。需要新的值或新的样式时，先加在这里，再在界面里使用。
+// 界面代码从这里取文本样式、颜色、间距、尺寸、圆角和动效，不再直接写裸
+// 数字或 style.Palette。颜色是 MyGo 主题调色板的别名，自动跟随明暗主题；
+// 间距基于 4 DIP 网格；动效时长与曲线见 motion.go。需要新的值或新的样式
+// 时，先加在这里，再在界面里使用。
 package design
 
 import "github.com/egoist/mygo/style"

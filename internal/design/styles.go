@@ -27,10 +27,12 @@ var (
 		style.Align(style.Center),
 		style.Gap(SpaceSM),
 	)
-	// SearchIcon 是搜索框左侧的图标，颜色随主题的次要文本。
+	// SearchIcon 是搜索框左侧的图标，颜色随主题的次要文本；显隐与让位
+	// 都走 MotionVisibility。
 	SearchIcon = style.Of(
 		style.FontSize(FontDisplay),
 		style.TextColor(TextMuted),
+		MotionVisibility,
 	)
 	// SearchInput 是搜索输入框：透明背景与边框，占满剩余宽度。
 	SearchInput = style.Of(
@@ -40,6 +42,7 @@ var (
 		style.BorderColor(style.Transparent),
 		style.Focused(style.BorderColor(style.Transparent)),
 		style.Hover(style.BorderColor(style.Transparent)),
+		MotionFade,
 	)
 
 	// SearchEngineTrigger 是网页模式下搜索栏右侧的搜索引擎选择器。
@@ -52,6 +55,7 @@ var (
 		style.NoShrink(true),
 		style.Hover(style.Background(SurfaceHover)),
 		style.Focused(style.Background(SurfaceHover)),
+		MotionVisibility,
 	)
 	// SearchEngineIcon 是选择器上的引擎图标。
 	SearchEngineIcon = style.Of(
@@ -78,6 +82,9 @@ var (
 		style.Radius(RadiusMedium),
 		style.Padding(SpaceXS),
 		style.MinWidth(140),
+		MotionPop,
+		MotionEnter,
+		MotionExit,
 	)
 	// SearchEngineOption 是弹出的一个搜索引擎选项。
 	SearchEngineOption = style.Of(
@@ -90,6 +97,7 @@ var (
 		style.Hover(style.Background(SurfaceHover)),
 		style.Focused(style.Background(SurfaceHover)),
 		style.Checked(style.Background(SurfacePressed)),
+		MotionColors,
 	)
 	// SearchEngineOptionIcon 是弹出的搜索引擎选项的图标。
 	SearchEngineOptionIcon = style.Of(
@@ -116,6 +124,7 @@ var (
 		style.Radius(RadiusMedium),
 		style.Hover(style.Background(RowHover)),
 		style.Focused(style.Background(RowHover)),
+		MotionColors,
 	)
 	// EmptyState 是空列表或加载中的提示：图标在上、文本在下，居中。
 	EmptyState = style.Of(
@@ -126,12 +135,14 @@ var (
 		style.Justify(style.Center),
 		style.Gap(SpaceMD),
 		style.Padding(SpaceMD),
+		MotionVisibility,
 	)
 	// EmptyStateIcon 是空态图标的尺寸与颜色。
 	EmptyStateIcon = style.Of(
 		style.Width(40),
 		style.Height(40),
 		style.TextColor(TextMuted),
+		MotionColors,
 	)
 	// EmptyStateText 是空态提示文本。
 	EmptyStateText = style.Of(

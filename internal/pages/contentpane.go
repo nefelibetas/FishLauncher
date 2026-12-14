@@ -131,7 +131,7 @@ func (contentPane *ContentPane) View() ui.Element {
 				},
 				func(index, _ int) {
 					if index >= 0 && contentPane.list != nil {
-						contentPane.list.ScrollTo(index, 0)
+						contentPane.list.ScrollTo(index, 0, design.MotionScroll)
 					}
 				},
 			)
