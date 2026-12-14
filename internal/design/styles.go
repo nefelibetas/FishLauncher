@@ -76,15 +76,22 @@ var (
 	)
 	// SearchEngineMenu 是搜索引擎选项的弹出面板。
 	SearchEngineMenu = style.Of(
-		style.Background(Surface),
+		style.Background(MenuSurface),
 		style.BorderWidth(1),
 		style.BorderColor(Border),
 		style.Radius(RadiusMedium),
 		style.Padding(SpaceXS),
-		style.MinWidth(140),
-		MotionPop,
-		MotionEnter,
-		MotionExit,
+		style.MinWidth(160),
+		MotionMenu,
+		MenuEnter,
+		MenuExit,
+	)
+	// SearchEngineDivider 是搜索引擎菜单中新增入口前的分隔线。
+	SearchEngineDivider = style.Of(
+		style.Width(style.Fill),
+		style.Height(1),
+		style.Background(Border),
+		style.Margin(SpaceXS, 0),
 	)
 	// SearchEngineOption 是弹出的一个搜索引擎选项。
 	SearchEngineOption = style.Of(
@@ -94,9 +101,9 @@ var (
 		style.Padding(6, SpaceSM),
 		style.Radius(RadiusSmall),
 		style.FontSize(FontBody),
-		style.Hover(style.Background(SurfaceHover)),
-		style.Focused(style.Background(SurfaceHover)),
-		style.Checked(style.Background(SurfacePressed)),
+		style.Hover(style.Background(MenuHover)),
+		style.Focused(style.Background(MenuHover)),
+		style.Checked(style.Background(MenuSelected)),
 		MotionColors,
 	)
 	// SearchEngineOptionIcon 是弹出的搜索引擎选项的图标。
@@ -104,6 +111,60 @@ var (
 		style.Width(16),
 		style.Height(16),
 		style.NoShrink(true),
+	)
+
+	// AddEngine 是添加搜索引擎表单的外层：直接平铺在内容区，不套卡片。
+	AddEngine = style.Of(
+		style.Width(style.Fill),
+		style.Grow(1),
+		style.Padding(SpaceLG, SpaceXL),
+	)
+	// AddEngineCard 是表单内容的列，只负责间距和对齐。
+	AddEngineCard = style.Of(
+		style.Direction(style.Vertical),
+		style.Width(style.Fill),
+		style.Grow(1),
+		style.Gap(SpaceMD),
+	)
+	// AddEngineTitle 是表单标题。
+	AddEngineTitle = style.Of(
+		style.FontSize(FontTitle),
+		style.TextColor(Text),
+	)
+	// AddEngineHint 是表单字段的辅助说明。
+	AddEngineHint = style.Of(
+		style.FontSize(FontCaption),
+		style.TextColor(TextMuted),
+	)
+	// AddEngineInput 是表单输入框。
+	AddEngineInput = style.Of(
+		style.Width(style.Fill),
+		style.MinHeight(36),
+		style.Padding(SpaceSM, SpaceMD),
+		style.FontSize(FontBody),
+		style.Background(FieldSurface),
+		style.BorderWidth(1),
+		style.BorderColor(Border),
+		style.Radius(RadiusSmall),
+		MotionColors,
+	)
+	// AddEngineError 是表单错误提示。
+	AddEngineError = style.Of(
+		style.FontSize(FontCaption),
+		style.TextColor(Danger),
+	)
+	// AddEngineActions 是表单按钮行，贴住内容区右下角。
+	AddEngineActions = style.Of(
+		style.Direction(style.Horizontal),
+		style.Width(style.Fill),
+		style.Justify(style.End),
+		style.Gap(SpaceSM),
+		style.PaddingTop(SpaceSM),
+	)
+	// AddEngineSpacer 把按钮推到内容区底部。
+	AddEngineSpacer = style.Of(
+		style.Grow(1),
+		style.MinHeight(SpaceMD),
 	)
 
 	// Content 是内容区：占满搜索栏下方剩余的高度，列表自己滚动。
@@ -135,7 +196,6 @@ var (
 		style.Justify(style.Center),
 		style.Gap(SpaceMD),
 		style.Padding(SpaceMD),
-		MotionVisibility,
 	)
 	// EmptyStateIcon 是空态图标的尺寸与颜色。
 	EmptyStateIcon = style.Of(

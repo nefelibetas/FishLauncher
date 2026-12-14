@@ -14,7 +14,7 @@ import (
 )
 
 // InputPane 是搜索栏：模式图标、查询输入框，以及网页模式下的搜索引擎
-// 选择器。查询、模式与选中引擎都由 app 的信号驱动。
+// 选择器。查询、模式、引擎列表与选中引擎都由 app 的信号驱动。
 type InputPane struct {
 	// input 是搜索输入框本身，保存它以便窗口显示时聚焦、隐藏时直接清空
 	// 编辑器里的文本，而不只依赖信号绑定。
@@ -22,6 +22,11 @@ type InputPane struct {
 	query        *ui.Signal[string]
 	searchMode   *ui.Signal[launcher.SearchMode]
 	searchEngine *ui.Signal[string]
+	engines      *ui.Signal[[]launcher.SearchEngine]
+	adding       *ui.Signal[bool]
+	// onAddEngine 打开添加搜索引擎表单；onCancelAdd 关闭它。
+	onAddEngine func()
+	onCancelAdd func()
 	// onSubmit 是 Enter 的处理函数，由 app 决定当前模式要做什么。
 	onSubmit func()
 	// onExit 是默认模式且查询为空时退出启动器的行为。
@@ -34,6 +39,10 @@ func NewInputPane(
 	query *ui.Signal[string],
 	searchMode *ui.Signal[launcher.SearchMode],
 	searchEngine *ui.Signal[string],
+	engines *ui.Signal[[]launcher.SearchEngine],
+	adding *ui.Signal[bool],
+	onAddEngine func(),
+	onCancelAdd func(),
 	onSubmit func(),
 	onExit func(),
 ) *InputPane {
@@ -41,6 +50,10 @@ func NewInputPane(
 		query:        query,
 		searchMode:   searchMode,
 		searchEngine: searchEngine,
+		engines:      engines,
+		adding:       adding,
+		onAddEngine:  onAddEngine,
+		onCancelAdd:  onCancelAdd,
 		onSubmit:     onSubmit,
 		onExit:       onExit,
 	}
@@ -55,21 +68,44 @@ func (inputPane *InputPane) View() ui.Element {
 		Children(func() {
 			ui.Row().Style(design.SearchPrefix).Children(func() {
 				ui.Show(inputPane.offDefaultMode, func() {
-					ui.Icon(icons.Back).Style(design.SearchIcon).OnClick(func() {
-						inputPane.searchMode.Set(launcher.DefaultMode)
-					})
+					ui.Icon(icons.Back).
+						Style(design.SearchIcon, style.Cursor(style.CursorPointer)).
+						OnClick(func() {
+							// 添加引擎表单打开时，返回先取消添加，而不是切回默认
+							// 搜索模式后把表单留在原处。
+							if inputPane.adding != nil && inputPane.adding.Peek() {
+								if inputPane.onCancelAdd != nil {
+									inputPane.onCancelAdd()
+								}
+								return
+							}
+							inputPane.searchMode.Set(launcher.DefaultMode)
+						})
 				})
 				ui.Icon(inputPane.modeIcon).Style(design.SearchIcon)
 			})
 			inputPane.input = ui.TextInput(inputPane.query).
 				Placeholder(inputPane.placeholder).
 				OnSubmit(func() {
+					if inputPane.adding != nil && inputPane.adding.Peek() {
+						return
+					}
 					if inputPane.onSubmit != nil {
 						inputPane.onSubmit()
 					}
 				})
 			inputPane.input.Label(locales.Search)
-			inputPane.input.Style(design.SearchInput)
+			inputPane.input.Style(design.SearchInput, style.Dynamic(func() style.Attr {
+				// 添加引擎时搜索框只读，不再显示文本光标，避免看起来可编辑。
+				if inputPane.adding != nil && inputPane.adding.Get() {
+					return style.Cursor(style.CursorDefault)
+				}
+				return style.Attr{}
+			}))
+			// 添加引擎表单打开时，搜索框只读，用户不能继续输入关键词。
+			inputPane.input.ReadOnly(func() bool {
+				return inputPane.adding != nil && inputPane.adding.Get()
+			})
 			// Escape 由窗口快捷键处理：输入框先拿到它，若输入框不消费，
 			// 搜索模式选择器之类的浮层会先关闭，最后才轮到这里的逻辑。
 			ui.Shortcut(0, ui.KeyEscape, inputPane.escape)
@@ -91,30 +127,48 @@ func (inputPane *InputPane) searchEngineSelect() ui.Element {
 	selectParts.Trigger.
 		Label(locales.SearchEngine).
 		Style(design.SearchEngineTrigger).
+		Disabled(func() bool { return inputPane.adding != nil && inputPane.adding.Get() }).
 		Children(func() {
-			ui.Icon(func() *ui.SVG {
-				return launcher.SearchEngineByID(inputPane.searchEngine.Get()).Icon
-			}).Style(design.SearchEngineIcon, style.TextColor(func() style.Color {
-				return launcher.SearchEngineByID(inputPane.searchEngine.Get()).IconColor
-			}))
-			ui.Text(func() string {
-				return launcher.SearchEngineByID(inputPane.searchEngine.Get()).Name
-			}).Style(design.SearchEngineText)
+			// Dynamic 跟着 searchEngine、engines 和 adding 重建：切换引擎、
+			// 站点图标异步到达或打开添加表单时，图标和名称一起更新。
+			ui.Dynamic(func() {
+				if inputPane.adding != nil && inputPane.adding.Get() {
+					ui.Icon(icons.Plus).Style(design.SearchEngineIcon, style.TextColor(design.Accent))
+					ui.Text(locales.AddSearchEngine()).Style(design.SearchEngineText)
+					return
+				}
+				engine := launcher.FindSearchEngine(inputPane.engines.Get(), inputPane.searchEngine.Get())
+				iconElement(engine.Icon, engine.IconColor, design.SearchEngineIcon)
+				ui.Text(engine.Name).Style(design.SearchEngineText)
+			})
 			ui.Icon(icons.ChevronDown).Style(design.SearchEngineChevron)
 		})
 	// 选项在展开时才构建；Item 的值是引擎 Id，选中后写回 searchEngine。
 	selectParts.Popup(func(panel ui.Element) {
 		panel.Style(design.SearchEngineMenu)
-		for _, engine := range launcher.SearchEngines {
+		// 菜单在打开时构建一次；之后的自定义引擎变更会在下一次打开时生效。
+		for _, engine := range inputPane.engines.Peek() {
 			selectParts.Item(engine.Id).
 				Label(engine.Name).
 				Style(design.SearchEngineOption).
 				Children(func() {
-					ui.Icon(engine.Icon).
-						Style(design.SearchEngineOptionIcon, style.TextColor(engine.IconColor))
+					iconElement(engine.Icon, engine.IconColor, design.SearchEngineOptionIcon)
 					ui.Text(engine.Name)
 				})
 		}
+		// 新增入口不参与单选值；点击后关闭菜单并交给 app 打开表单。
+		ui.Box().Style(design.SearchEngineDivider)
+		ui.Row().Style(design.SearchEngineOption).
+			OnClick(func() {
+				open.Set(false)
+				if inputPane.onAddEngine != nil {
+					inputPane.onAddEngine()
+				}
+			}).
+			Children(func() {
+				ui.Icon(icons.Plus).Style(design.SearchEngineOptionIcon, style.TextColor(design.Accent))
+				ui.Text(locales.AddSearchEngine())
+			})
 	})
 	// 选项关闭时（选择完成或 Escape）把焦点还给输入框，选完可以继续打字。
 	ui.Watch(
@@ -152,9 +206,11 @@ func (inputPane *InputPane) modeIcon() *ui.SVG {
 	return launcher.ModeIcon(inputPane.searchMode.Get())
 }
 
-// Focus 把键盘焦点交给搜索输入框。
+// Focus 把键盘焦点交给搜索输入框；视图还没建立或元素已失效时什么也不做。
 func (inputPane *InputPane) Focus() {
-	inputPane.input.Focus()
+	if inputPane.input != nil && inputPane.input.Valid() {
+		inputPane.input.Focus()
+	}
 }
 
 // Clear 立即清空输入框的文本和查询信号。Escape 清空查询时直接改编辑器，
@@ -166,9 +222,15 @@ func (inputPane *InputPane) Clear() {
 	}
 }
 
-// escape 按当前模式和查询决定 Escape 的行为：有查询先清空；没有查询时，
-// 非默认模式退回默认模式，默认模式退出启动器。
+// escape 按当前状态决定 Escape 的行为：添加引擎表单打开时先关闭表单；
+// 有查询先清空；没有查询时，非默认模式退回默认模式，默认模式退出启动器。
 func (inputPane *InputPane) escape() {
+	if inputPane.adding != nil && inputPane.adding.Peek() {
+		if inputPane.onCancelAdd != nil {
+			inputPane.onCancelAdd()
+		}
+		return
+	}
 	if inputPane.query.Peek() != "" {
 		inputPane.Clear()
 		return

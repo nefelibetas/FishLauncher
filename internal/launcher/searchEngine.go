@@ -1,7 +1,6 @@
 package launcher
 
 import (
-	"fmt"
 	"net/url"
 	"strings"
 
@@ -20,36 +19,59 @@ type SearchEngine struct {
 	Name string
 	// URL 是搜索地址模板，"%s" 处填入 URL 编码后的关键词。
 	URL string
-	// Icon 是引擎图标，按 IconColor 上色。
-	Icon *ui.SVG
-	// IconColor 是图标颜色，使用固定品牌色。
+	// Icon 是引擎图标：内置引擎是 SVG，自定义引擎可能是站点图标位图。
+	Icon ui.ImageSource
+	// IconColor 是 SVG 图标的颜色；位图保留自身颜色，忽略它。
 	IconColor style.Color
 }
 
 // DefaultSearchEngineId 是首次启动时选中的搜索引擎。
 const DefaultSearchEngineId = "bing"
 
-// SearchEngines 是内置的搜索引擎列表，暂时是死数据。每项带选择器要用的
-// 图标与品牌色；URL 模板由调用方填入编码后的关键词。
-var SearchEngines = []SearchEngine{
-	{Id: "bing", Name: "必应", URL: "https://www.bing.com/search?q=%s", Icon: icons.Bing, IconColor: design.BrandBing},
-	{Id: "baidu", Name: "百度", URL: "https://www.baidu.com/s?wd=%s", Icon: icons.Baidu, IconColor: design.BrandBaidu},
-	{Id: "google", Name: "Google", URL: "https://www.google.com/search?q=%s", Icon: icons.Google, IconColor: design.BrandGoogle},
-	{Id: "duckduckgo", Name: "DuckDuckGo", URL: "https://duckduckgo.com/?q=%s", Icon: icons.DuckDuckGo, IconColor: design.BrandDuckDuckGo},
+// BuiltinSearchEngines 返回内置搜索引擎。每次都返回一份新的切片，调用方
+// 可以安全地追加自定义引擎。
+func BuiltinSearchEngines() []SearchEngine {
+	return []SearchEngine{
+		{Id: "bing", Name: "必应", URL: "https://www.bing.com/search?q=%s", Icon: icons.Bing, IconColor: design.BrandBing},
+		{Id: "baidu", Name: "百度", URL: "https://www.baidu.com/s?wd=%s", Icon: icons.Baidu, IconColor: design.BrandBaidu},
+		{Id: "google", Name: "Google", URL: "https://www.google.com/search?q=%s", Icon: icons.Google, IconColor: design.BrandGoogle},
+		{Id: "duckduckgo", Name: "DuckDuckGo", URL: "https://duckduckgo.com/?q=%s", Icon: icons.DuckDuckGo, IconColor: design.BrandDuckDuckGo},
+	}
 }
 
-// SearchEngineByID 返回 id 对应的搜索引擎；找不到时回退到第一个，
+// FindSearchEngine 返回 id 对应的搜索引擎；找不到时回退到第一个，
 // 保证选择器和后续的搜索始终有一个可用引擎。
-func SearchEngineByID(id string) SearchEngine {
-	for _, engine := range SearchEngines {
+func FindSearchEngine(engines []SearchEngine, id string) SearchEngine {
+	for _, engine := range engines {
 		if engine.Id == id {
 			return engine
 		}
 	}
-	return SearchEngines[0]
+	if len(engines) > 0 {
+		return engines[0]
+	}
+	return BuiltinSearchEngines()[0]
 }
 
-// SearchURL 把 trim 后的关键词编码后填入引擎的 URL 模板。
+// SearchEnginesEqual 比较两份引擎列表，供切片信号决定是否通知界面。
+func SearchEnginesEqual(a, b []SearchEngine) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Id != b[i].Id ||
+			a[i].Name != b[i].Name ||
+			a[i].URL != b[i].URL ||
+			a[i].Icon != b[i].Icon ||
+			a[i].IconColor != b[i].IconColor {
+			return false
+		}
+	}
+	return true
+}
+
+// SearchURL 把 trim 后的关键词编码后填入引擎的 URL 模板。只替换第一个
+// "%s"，URL 里其他百分号编码不受影响。
 func (engine SearchEngine) SearchURL(query string) string {
-	return fmt.Sprintf(engine.URL, url.QueryEscape(strings.TrimSpace(query)))
+	return strings.Replace(engine.URL, "%s", url.QueryEscape(strings.TrimSpace(query)), 1)
 }

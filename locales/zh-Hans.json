@@ -16,6 +16,50 @@
 	"@webSearchHint": {
 		"description": "网页模式输入关键词后的空态提示，填入搜索引擎名称。"
 	},
+	"addSearchEngine": "添加搜索引擎",
+	"@addSearchEngine": {
+		"description": "搜索引擎下拉菜单中的新增入口。"
+	},
+	"addEngineTitle": "添加搜索引擎",
+	"@addEngineTitle": {
+		"description": "添加搜索引擎表单的标题。"
+	},
+	"engineName": "名称",
+	"@engineName": {
+		"description": "自定义搜索引擎的名称标签。"
+	},
+	"engineURL": "搜索地址",
+	"@engineURL": {
+		"description": "自定义搜索引擎的地址标签。"
+	},
+	"engineURLHint": "使用 %s 代替搜索关键词，例如 https://example.com/search?q=%s",
+	"@engineURLHint": {
+		"description": "自定义搜索引擎地址的说明。"
+	},
+	"engineNameRequired": "请输入名称",
+	"@engineNameRequired": {
+		"description": "自定义搜索引擎名称为空时的错误。"
+	},
+	"engineURLInvalid": "请输入 http:// 或 https:// 地址",
+	"@engineURLInvalid": {
+		"description": "自定义搜索引擎地址无效时的错误。"
+	},
+	"engineURLTemplate": "地址需要包含 %s",
+	"@engineURLTemplate": {
+		"description": "自定义搜索引擎地址缺少关键词占位符时的错误。"
+	},
+	"engineDuplicate": "该搜索地址已存在",
+	"@engineDuplicate": {
+		"description": "自定义搜索引擎地址重复时的错误。"
+	},
+	"add": "添加",
+	"@add": {
+		"description": "添加表单的确认按钮。"
+	},
+	"cancel": "取消",
+	"@cancel": {
+		"description": "添加表单的取消按钮。"
+	},
 	"loadingApps": "正在加载应用…",
 	"@loadingApps": {
 		"description": "应用列表正在加载时的提示。"

@@ -50,6 +50,8 @@ var (
 	TaskManager = must("activity")
 	// Settings 表示系统设置。
 	Settings = must("settings")
+	// Plus 表示新增。
+	Plus = must("plus")
 )
 
 // must 读取并解析嵌入的图标；图标文件缺失或无法解析属于编程错误，直接 panic。

@@ -75,6 +75,31 @@ var (
 	)
 )
 
+// 弹出菜单使用独立的实色表面，和亚克力面板背景区分开，避免选项浮在
+// 半透明背景上看不清层级。
+var (
+	MenuSurface = style.LightDark(
+		style.RGBA(244, 246, 250, 0.98),
+		style.RGBA(32, 33, 39, 0.98),
+	)
+	MenuHover = style.LightDark(
+		style.RGBA(0, 0, 0, 0.06),
+		style.RGBA(255, 255, 255, 0.08),
+	)
+	MenuSelected = style.LightDark(
+		style.RGBA(0, 0, 0, 0.09),
+		style.RGBA(255, 255, 255, 0.12),
+	)
+)
+
+// 表单输入框表面：比菜单更轻，仍然和面板背景区分。
+var (
+	FieldSurface = style.LightDark(
+		style.RGBA(255, 255, 255, 0.92),
+		style.RGBA(255, 255, 255, 0.08),
+	)
+)
+
 // 品牌色是固定值，不随主题变化。
 var (
 	BrandBing       = style.Hex("#258FFB")

@@ -28,8 +28,9 @@ const (
 
 // FishLauncher 持有启动器的窗口、托盘、共享信号和两个页面。
 type FishLauncher struct {
-	inputPane   *pages.InputPane
-	contentPane *pages.ContentPane
+	inputPane     *pages.InputPane
+	contentPane   *pages.ContentPane
+	addEngineForm *pages.AddEngineForm
 	// 共享搜索状态
 	// SearchMode为默认，Query为空字符串 -> ContentPane显示渲染Actions
 	//
@@ -51,6 +52,10 @@ type FishLauncher struct {
 	iconScale float64
 	// 网页搜索使用的搜索引擎 Id
 	SearchEngine *ui.Signal[string]
+	// 内置和自定义搜索引擎
+	Engines *ui.Signal[[]launcher.SearchEngine]
+	// 是否正在显示添加搜索引擎表单
+	AddingEngine *ui.Signal[bool]
 	// ContentPane选择的ItemId
 	Selected *ui.Signal[launcher.ItemId]
 	// 面板窗口
@@ -74,6 +79,10 @@ func NewLauncher() *FishLauncher {
 	results := ui.NewSignalFunc([]launcher.ContentItem(nil), nil)
 	selected := ui.NewSignal(launcher.ItemId(""))
 	searchEngine := ui.NewSignal(launcher.DefaultSearchEngineId)
+	engines := launcher.BuiltinSearchEngines()
+	engines = append(engines, loadCustomEngines()...)
+	engineSignal := ui.NewSignalFunc(engines, launcher.SearchEnginesEqual)
+	adding := ui.NewSignal(false)
 	launcher := &FishLauncher{
 		Query:        query,
 		SearchMode:   searchMode,
@@ -81,6 +90,8 @@ func NewLauncher() *FishLauncher {
 		Results:      results,
 		Selected:     selected,
 		SearchEngine: searchEngine,
+		Engines:      engineSignal,
+		AddingEngine: adding,
 		Shortcut:     defaultShortcut,
 		iconScale:    1,
 	}
@@ -88,11 +99,17 @@ func NewLauncher() *FishLauncher {
 		func(fn func()) { launcher.Panel.Update(fn) },
 		func() float64 { return launcher.iconScale },
 	)
+	launcher.addEngineForm = pages.NewAddEngineForm(launcher.addSearchEngine, launcher.cancelAddEngine)
 	launcher.contentPane = pages.NewContentPane(
-		query, searchMode, searchEngine, actions, results, selected, launcher.Apps.Loading,
+		query, searchMode, searchEngine, engineSignal, actions, results, selected,
+		launcher.Apps.Loading, adding, launcher.addEngineForm,
 		launcher.activateItem, launcher.Apps.Icon,
 	)
-	launcher.inputPane = pages.NewInputPane(query, searchMode, searchEngine, launcher.activateSelected, launcher.hide)
+	launcher.inputPane = pages.NewInputPane(
+		query, searchMode, searchEngine, engineSignal, adding,
+		launcher.openAddEngine, launcher.cancelAddEngine,
+		launcher.activateSelected, launcher.hide,
+	)
 	return launcher
 }
 
@@ -244,6 +261,8 @@ func (launcher *FishLauncher) Ready() {
 	// 应用列表启动时读一次，之后由定时器刷新（MyGo 没有安装/卸载事件）。
 	launcher.Apps.Load()
 	go launcher.Apps.Poll()
+	// 自定义引擎的图标要等面板存在后再异步回到主线程更新。
+	launcher.refreshCustomEngineIcons()
 }
 
 // activateSelected 处理输入框的 Enter：网页模式直接用默认浏览器搜索，
@@ -254,7 +273,8 @@ func (l *FishLauncher) activateSelected() {
 		if query == "" {
 			return
 		}
-		target := launcher.SearchEngineByID(l.SearchEngine.Peek()).SearchURL(query)
+		engine := launcher.FindSearchEngine(l.Engines.Peek(), l.SearchEngine.Peek())
+		target := engine.SearchURL(query)
 		// 隐藏前取 UI 上下文，隐藏后仍用它交给系统浏览器打开。
 		context := ui.Current()
 		l.hide()

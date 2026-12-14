@@ -98,6 +98,182 @@ func (msgs Messages) WebSearchHint(engine string) string {
 	return Catalog.Format(msgs.locale, "webSearchHint", map[string]any{"engine": engine})
 }
 
+// AddSearchEngine says "添加搜索引擎"
+// in the language the app shows.
+//
+// 搜索引擎下拉菜单中的新增入口。
+func AddSearchEngine() string {
+	return i18n.Say(func(l string) string { return In(l).AddSearchEngine() })
+}
+
+// AddSearchEngine says "添加搜索引擎"
+// in the language of msgs.
+//
+// 搜索引擎下拉菜单中的新增入口。
+func (msgs Messages) AddSearchEngine() string {
+	return Catalog.Format(msgs.locale, "addSearchEngine", nil)
+}
+
+// AddEngineTitle says "添加搜索引擎"
+// in the language the app shows.
+//
+// 添加搜索引擎表单的标题。
+func AddEngineTitle() string {
+	return i18n.Say(func(l string) string { return In(l).AddEngineTitle() })
+}
+
+// AddEngineTitle says "添加搜索引擎"
+// in the language of msgs.
+//
+// 添加搜索引擎表单的标题。
+func (msgs Messages) AddEngineTitle() string {
+	return Catalog.Format(msgs.locale, "addEngineTitle", nil)
+}
+
+// EngineName says "名称"
+// in the language the app shows.
+//
+// 自定义搜索引擎的名称标签。
+func EngineName() string {
+	return i18n.Say(func(l string) string { return In(l).EngineName() })
+}
+
+// EngineName says "名称"
+// in the language of msgs.
+//
+// 自定义搜索引擎的名称标签。
+func (msgs Messages) EngineName() string {
+	return Catalog.Format(msgs.locale, "engineName", nil)
+}
+
+// EngineURL says "搜索地址"
+// in the language the app shows.
+//
+// 自定义搜索引擎的地址标签。
+func EngineURL() string {
+	return i18n.Say(func(l string) string { return In(l).EngineURL() })
+}
+
+// EngineURL says "搜索地址"
+// in the language of msgs.
+//
+// 自定义搜索引擎的地址标签。
+func (msgs Messages) EngineURL() string {
+	return Catalog.Format(msgs.locale, "engineURL", nil)
+}
+
+// EngineURLHint says "使用 %s 代替搜索关键词，例如 https://example.com/search?q=%s"
+// in the language the app shows.
+//
+// 自定义搜索引擎地址的说明。
+func EngineURLHint() string {
+	return i18n.Say(func(l string) string { return In(l).EngineURLHint() })
+}
+
+// EngineURLHint says "使用 %s 代替搜索关键词，例如 https://example.com/search?q=%s"
+// in the language of msgs.
+//
+// 自定义搜索引擎地址的说明。
+func (msgs Messages) EngineURLHint() string {
+	return Catalog.Format(msgs.locale, "engineURLHint", nil)
+}
+
+// EngineNameRequired says "请输入名称"
+// in the language the app shows.
+//
+// 自定义搜索引擎名称为空时的错误。
+func EngineNameRequired() string {
+	return i18n.Say(func(l string) string { return In(l).EngineNameRequired() })
+}
+
+// EngineNameRequired says "请输入名称"
+// in the language of msgs.
+//
+// 自定义搜索引擎名称为空时的错误。
+func (msgs Messages) EngineNameRequired() string {
+	return Catalog.Format(msgs.locale, "engineNameRequired", nil)
+}
+
+// EngineURLInvalid says "请输入 http:// 或 https:// 地址"
+// in the language the app shows.
+//
+// 自定义搜索引擎地址无效时的错误。
+func EngineURLInvalid() string {
+	return i18n.Say(func(l string) string { return In(l).EngineURLInvalid() })
+}
+
+// EngineURLInvalid says "请输入 http:// 或 https:// 地址"
+// in the language of msgs.
+//
+// 自定义搜索引擎地址无效时的错误。
+func (msgs Messages) EngineURLInvalid() string {
+	return Catalog.Format(msgs.locale, "engineURLInvalid", nil)
+}
+
+// EngineURLTemplate says "地址需要包含 %s"
+// in the language the app shows.
+//
+// 自定义搜索引擎地址缺少关键词占位符时的错误。
+func EngineURLTemplate() string {
+	return i18n.Say(func(l string) string { return In(l).EngineURLTemplate() })
+}
+
+// EngineURLTemplate says "地址需要包含 %s"
+// in the language of msgs.
+//
+// 自定义搜索引擎地址缺少关键词占位符时的错误。
+func (msgs Messages) EngineURLTemplate() string {
+	return Catalog.Format(msgs.locale, "engineURLTemplate", nil)
+}
+
+// EngineDuplicate says "该搜索地址已存在"
+// in the language the app shows.
+//
+// 自定义搜索引擎地址重复时的错误。
+func EngineDuplicate() string {
+	return i18n.Say(func(l string) string { return In(l).EngineDuplicate() })
+}
+
+// EngineDuplicate says "该搜索地址已存在"
+// in the language of msgs.
+//
+// 自定义搜索引擎地址重复时的错误。
+func (msgs Messages) EngineDuplicate() string {
+	return Catalog.Format(msgs.locale, "engineDuplicate", nil)
+}
+
+// Add says "添加"
+// in the language the app shows.
+//
+// 添加表单的确认按钮。
+func Add() string {
+	return i18n.Say(func(l string) string { return In(l).Add() })
+}
+
+// Add says "添加"
+// in the language of msgs.
+//
+// 添加表单的确认按钮。
+func (msgs Messages) Add() string {
+	return Catalog.Format(msgs.locale, "add", nil)
+}
+
+// Cancel says "取消"
+// in the language the app shows.
+//
+// 添加表单的取消按钮。
+func Cancel() string {
+	return i18n.Say(func(l string) string { return In(l).Cancel() })
+}
+
+// Cancel says "取消"
+// in the language of msgs.
+//
+// 添加表单的取消按钮。
+func (msgs Messages) Cancel() string {
+	return Catalog.Format(msgs.locale, "cancel", nil)
+}
+
 // LoadingApps says "正在加载应用…"
 // in the language the app shows.
 //

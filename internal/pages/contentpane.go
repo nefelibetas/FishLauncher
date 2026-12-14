@@ -23,10 +23,13 @@ type ContentPane struct {
 	query        *ui.Signal[string]
 	searchMode   *ui.Signal[launcher.SearchMode]
 	searchEngine *ui.Signal[string]
+	engines      *ui.Signal[[]launcher.SearchEngine]
 	actions      *ui.Signal[[]launcher.ContentItem]
 	results      *ui.Signal[[]launcher.ContentItem]
 	selected     *ui.Signal[launcher.ItemId]
 	loading      *ui.Signal[bool]
+	adding       *ui.Signal[bool]
+	addEngine    *AddEngineForm
 	// activate 在点击行或按 Enter 时调用；app 在这里启动应用。
 	activate func(launcher.ContentItem)
 	// icon 在行第一次出现时创建并返回该键的图标信号，同时开始加载。
@@ -36,16 +39,19 @@ type ContentPane struct {
 }
 
 // NewContentPane 连接 app 创建并持有的信号：query、searchMode、searchEngine、
-// actions、results、loading 由 app 写，selected 由键盘导航写入；activate
-// 和 icon 由 app 提供。
+// engines、actions、results、loading、adding 由 app 写，selected 由键盘
+// 导航写入；activate 和 icon 由 app 提供，addEngine 是添加引擎表单。
 func NewContentPane(
 	query *ui.Signal[string],
 	searchMode *ui.Signal[launcher.SearchMode],
 	searchEngine *ui.Signal[string],
+	engines *ui.Signal[[]launcher.SearchEngine],
 	actions *ui.Signal[[]launcher.ContentItem],
 	results *ui.Signal[[]launcher.ContentItem],
 	selected *ui.Signal[launcher.ItemId],
 	loading *ui.Signal[bool],
+	adding *ui.Signal[bool],
+	addEngine *AddEngineForm,
 	activate func(launcher.ContentItem),
 	icon func(string) *ui.Signal[ui.ImageSource],
 ) *ContentPane {
@@ -53,10 +59,13 @@ func NewContentPane(
 		query:        query,
 		searchMode:   searchMode,
 		searchEngine: searchEngine,
+		engines:      engines,
 		actions:      actions,
 		results:      results,
 		selected:     selected,
 		loading:      loading,
+		adding:       adding,
+		addEngine:    addEngine,
 		activate:     activate,
 		icon:         icon,
 	}
@@ -89,54 +98,67 @@ func (contentPane *ContentPane) View() ui.Element {
 			contentPane.selected.Set(want)
 		},
 	)
+	// 每次打开表单都重置输入；Show 分支随后构建表单并自动聚焦名称。
+	ui.Watch(
+		func() bool { return contentPane.addingShown() },
+		func(on, _ bool) {
+			if on && contentPane.addEngine != nil {
+				contentPane.addEngine.Reset()
+			}
+		},
+	)
 	return ui.Column().Style(design.Content).Children(func() {
-		// 有结果时只构建列表；空态用一个居中的图标加文本填满内容区。
-		ui.Show(contentPane.emptyStateShown, func() {
-			ui.Column().Style(design.EmptyState).Children(func() {
-				// 空态保持挂载时，加载中、无结果与网页提示之间要跟着信号切换。
-				ui.Icon(func() *ui.SVG { return contentPane.emptyIcon() }).Style(
-					design.EmptyStateIcon,
-					// 网页模式下提示图标使用搜索引擎的品牌色。
-					style.Dynamic(func() style.Attr {
-						if contentPane.webTyping() {
-							return style.TextColor(launcher.SearchEngineByID(contentPane.searchEngine.Get()).IconColor)
-						}
-						return style.Attr{}
-					}),
-				)
-				ui.Text(func() string { return contentPane.emptyText() }).Style(design.EmptyStateText)
-			})
-		}, func() {
-			contentPane.list = ui.List(
-				contentPane.visibleItems,
-				func(item launcher.ContentItem) launcher.ItemId { return item.Id },
-				contentPane.rowContent,
-			).
-				Select(contentPane.selected).
-				OnActivate(contentPane.activateItem).
-				RowLabel(func(item launcher.ContentItem) string { return item.Name }).
-				// SelectionColor 会重建行的样式，必须先于 RowStyle：否则
-				// 它会把 design.Row 丢掉，行方向等布局属性一起丢失。
-				SelectionColor(design.RowSelected).
-				RowStyle(design.Row).
-				Style(style.Grow(1), style.Gap(design.SpaceXS))
-			// 内容超出时一直显示滚动条，方便看出当前浏览位置。
-			contentPane.list.KeepScrollbars(true)
-			// 选中项变化时把它滚进视野；默认只在看不见时滚动，可见的行不动。
-			ui.Watch(
-				func() int {
-					return slices.IndexFunc(contentPane.visibleItems(), func(item launcher.ContentItem) bool {
-						return item.Id == contentPane.selected.Get()
+		ui.Show(contentPane.addingShown, func() {
+			contentPane.addEngine.View()
+		})
+		ui.Show(func() bool { return !contentPane.addingShown() }, func() {
+			// 有结果时只构建列表；空态用一个居中的图标加文本填满内容区。
+			ui.Show(contentPane.emptyStateShown, func() {
+				ui.Column().Style(design.EmptyState).Children(func() {
+					// 空态保持挂载时，加载中、无结果与网页提示之间要跟着信号切换。
+					ui.Dynamic(func() {
+						src, color := contentPane.emptyIcon()
+						iconElement(src, color, design.EmptyStateIcon)
 					})
-				},
-				func(index, _ int) {
-					if index >= 0 && contentPane.list != nil {
-						contentPane.list.ScrollTo(index, 0, design.MotionScroll)
-					}
-				},
-			)
+					ui.Text(func() string { return contentPane.emptyText() }).Style(design.EmptyStateText)
+				})
+			}, func() {
+				contentPane.list = ui.List(
+					contentPane.visibleItems,
+					func(item launcher.ContentItem) launcher.ItemId { return item.Id },
+					contentPane.rowContent,
+				).
+					Select(contentPane.selected).
+					OnActivate(contentPane.activateItem).
+					RowLabel(func(item launcher.ContentItem) string { return item.Name }).
+					// SelectionColor 会重建行的样式，必须先于 RowStyle：否则
+					// 它会把 design.Row 丢掉，行方向等布局属性一起丢失。
+					SelectionColor(design.RowSelected).
+					RowStyle(design.Row).
+					Style(style.Grow(1), style.Gap(design.SpaceXS))
+				// 内容超出时一直显示滚动条，方便看出当前浏览位置。
+				contentPane.list.KeepScrollbars(true)
+				// 选中项变化时把它滚进视野；默认只在看不见时滚动，可见的行不动。
+				ui.Watch(
+					func() int {
+						return slices.IndexFunc(contentPane.visibleItems(), func(item launcher.ContentItem) bool {
+							return item.Id == contentPane.selected.Get()
+						})
+					},
+					func(index, _ int) {
+						if index >= 0 && contentPane.list != nil {
+							contentPane.list.ScrollTo(index, 0, design.MotionScroll)
+						}
+					},
+				)
+			})
 		})
 	})
+}
+
+// addingShown 报告是否展示添加搜索引擎表单。
+func (contentPane *ContentPane) addingShown() bool {
+	return contentPane.adding != nil && contentPane.adding.Get() && contentPane.addEngine != nil
 }
 
 // actionsShown 报告是否展示动作项：默认模式且 Query 为空。
@@ -179,18 +201,19 @@ func (contentPane *ContentPane) emptyStateShown() bool {
 }
 
 // emptyIcon 是空态的图标：加载应用时用应用图标，网页模式用搜索引擎图标，
-// 其余用当前模式或搜索。
-func (contentPane *ContentPane) emptyIcon() *ui.SVG {
+// 其余用当前模式或搜索。颜色只作用于 SVG 图标。
+func (contentPane *ContentPane) emptyIcon() (ui.ImageSource, style.Color) {
 	if contentPane.loadingApps() {
-		return icons.Apps
+		return icons.Apps, style.Color{}
 	}
 	if contentPane.webTyping() {
-		return launcher.SearchEngineByID(contentPane.searchEngine.Get()).Icon
+		engine := launcher.FindSearchEngine(contentPane.engines.Get(), contentPane.searchEngine.Get())
+		return engine.Icon, engine.IconColor
 	}
 	if contentPane.query.Get() == "" {
-		return launcher.ModeIcon(contentPane.searchMode.Get())
+		return launcher.ModeIcon(contentPane.searchMode.Get()), style.Color{}
 	}
-	return icons.Search
+	return icons.Search, style.Color{}
 }
 
 // emptyText 是空态的提示文本。
@@ -199,7 +222,7 @@ func (contentPane *ContentPane) emptyText() string {
 	case contentPane.loadingApps():
 		return locales.LoadingApps()
 	case contentPane.webTyping():
-		engine := launcher.SearchEngineByID(contentPane.searchEngine.Get())
+		engine := launcher.FindSearchEngine(contentPane.engines.Get(), contentPane.searchEngine.Get())
 		return locales.WebSearchHint(engine.Name)
 	case contentPane.query.Get() == "":
 		return locales.TypeToSearch()
@@ -308,19 +331,4 @@ func formatSize(size int64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %cB", float64(size)/float64(div), "KMGTPE"[exp])
-}
-
-// contentIcon 显示静态图标：SVG 用 Icon，按 color 上色，零值跟随文本
-// 颜色；位图用 Image，保留自身颜色。
-func contentIcon(src ui.ImageSource, color style.Color) {
-	switch icon := src.(type) {
-	case *ui.SVG:
-		if color.IsSet() {
-			ui.Icon(icon).Style(design.RowIcon, style.TextColor(color))
-			return
-		}
-		ui.Icon(icon).Style(design.RowIcon)
-	case *ui.Bitmap:
-		ui.Image(icon).Style(design.RowIcon)
-	}
 }

@@ -21,19 +21,20 @@ var (
 		Colors:    true,
 	})
 
-	// MotionPop 是弹出层的进入/退出：颜色、透明度与轻微位移，用 Snappy
-	// 的短弹簧，避免菜单出现得太生硬。
-	MotionPop = ui.Animate(&ui.Transition{
-		Animation: ui.Snappy,
-		Colors:    true,
-		Opacity:   true,
-		Pose:      true,
+	// MotionMenu 是弹出菜单的进入/退出：120ms 曲线，不用弹簧，退出更短，
+	// 避免菜单开合拖沓。
+	MotionMenu = ui.Animate(&ui.Transition{
+		Animation:    ui.Animation{Duration: MotionFast, Ease: ui.EaseOut},
+		Colors:       true,
+		Opacity:      true,
+		Pose:         true,
+		ExitDuration: 80 * time.Millisecond,
 	})
 
-	// MotionEnter 和 MotionExit 配合 MotionPop：从下方 4 DIP 淡入，
-	// 退出时回到下方并淡出。
-	MotionEnter = style.Enter(style.Opacity(0), style.Y(4))
-	MotionExit  = style.Exit(style.Opacity(0), style.Y(4))
+	// MenuEnter 和 MenuExit 配合 MotionMenu：从上方 4 DIP 落下，退出时
+	// 回到上方并淡出。
+	MenuEnter = style.Enter(style.Opacity(0), style.Y(-4))
+	MenuExit  = style.Exit(style.Opacity(0), style.Y(-4))
 
 	// MotionFade 是空态、图标和选择器显隐用的短淡入淡出，同时跟颜色
 	// 与位置过渡。位置过渡让返回箭头出现/消失时，模式图标和输入框平滑
