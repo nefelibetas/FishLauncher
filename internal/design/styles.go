@@ -20,10 +20,12 @@ var (
 		style.Padding(SpaceMD, SpaceMD),
 		style.MinHeight(SearchMinHeight),
 	)
-	// SearchPrefix 是搜索框左侧的模式图标区。
+	// SearchPrefix 是搜索框左侧的模式图标区；返回箭头与模式图标之间
+	// 留出与搜索栏一致的间距。
 	SearchPrefix = style.Of(
 		style.Direction(style.Horizontal),
 		style.Align(style.Center),
+		style.Gap(SpaceSM),
 	)
 	// SearchIcon 是搜索框左侧的图标，颜色随主题的次要文本。
 	SearchIcon = style.Of(
