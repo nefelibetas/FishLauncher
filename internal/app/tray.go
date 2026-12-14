@@ -2,6 +2,7 @@ package app
 
 import (
 	"log"
+	"time"
 
 	"fishlauncher/locales"
 
@@ -15,14 +16,29 @@ func (launcher *FishLauncher) setUpTray() {
 		log.Print("no tray icon: ", err)
 		return
 	}
+	launcher.Tray.OnClick(launcher.onTrayClick)
 	launcher.refreshTrayMenu()
 	mygo.App.OnWillQuit(func(e *mygo.QuitEvent) { launcher.Tray.Destroy() })
 	mygo.App.OnLocaleChanged(func(string) { launcher.refreshTrayMenu() })
 }
 
-// refreshTrayMenu says the tray menu in the app's language. Menus set once
-// do not follow a language change, so the listener in setUpTray calls it
-// again.
+// onTrayClick 切换面板的显示状态。点击托盘图标时，面板会先失焦，
+// 点击事件随后才到达；刚失焦后的这次点击正是把面板关掉的那一下，
+// 应保持关闭，而不是重新打开。
+func (launcher *FishLauncher) onTrayClick() {
+	if launcher.Panel.IsVisible() {
+		launcher.Panel.Hide()
+		return
+	}
+	if time.Since(launcher.blurredAt) < trayClickGrace {
+		launcher.blurredAt = time.Time{}
+		return
+	}
+	launcher.Show()
+}
+
+// refreshTrayMenu 按应用语言设置托盘菜单。常驻菜单不会跟随语言切换，
+// 所以 setUpTray 里的监听器会重新调用它。
 func (launcher *FishLauncher) refreshTrayMenu() {
 	launcher.Tray.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 		{Label: locales.Open(), Accelerator: launcher.Shortcut, Click: func(item *mygo.MenuItem, win *mygo.Window) { launcher.Show() }},

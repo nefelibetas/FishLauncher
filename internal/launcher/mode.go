@@ -1,23 +1,18 @@
-// Package launcher holds the launcher's modes, state, and actions.
 package launcher
 
-// LauncherMode is the source a query searches, and the page ContentPane
-// shows.
-type LauncherMode string
+type SearchMode string
 
 const (
-	ModeApps      LauncherMode = "app"
-	ModeFiles     LauncherMode = "files"
-	ModeWeb       LauncherMode = "web"
-	ModeClipboard LauncherMode = "clipboard"
+	ModeApps      SearchMode = "app"
+	ModeFiles     SearchMode = "files"
+	ModeWeb       SearchMode = "web"
+	ModeClipboard SearchMode = "clipboard"
 )
 
-// DefaultMode is the mode the launcher starts in. It is a variable so a
-// setting can change it later.
-var DefaultMode = ModeApps
+// DefaultMode 是启动器打开时的搜索模式，也是输入框的默认图标所对应的模式。
+const DefaultMode = ModeApps
 
-// AllModes lists every mode, for the Root action list and tests.
-var AllModes = []LauncherMode{
+var AllModes = []SearchMode{
 	ModeApps,
 	ModeFiles,
 	ModeWeb,
