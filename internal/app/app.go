@@ -89,7 +89,7 @@ func NewLauncher() *FishLauncher {
 		query, searchMode, actions, results, selected, launcher.Apps.Loading,
 		launcher.activateItem, launcher.Apps.Icon,
 	)
-	launcher.inputPane = pages.NewInputPane(query, searchMode, searchEngine, launcher.activateSelected)
+	launcher.inputPane = pages.NewInputPane(query, searchMode, searchEngine, launcher.activateSelected, launcher.hide)
 	return launcher
 }
 
@@ -142,15 +142,16 @@ func (launcher *FishLauncher) Show() {
 	launcher.Panel.SetPosition(bound.X+(bound.Width-w)/2, bound.Y+(bound.Height-h)/2)
 	launcher.iconScale = display.ScaleFactor
 	launcher.Apps.RefreshIfStale()
-	launcher.inputPane.Focus()
 	launcher.Panel.Show()
+	// 先显示再聚焦：窗口隐藏时聚焦输入框可能沿用旧的文本输入状态，
+	// 重新显示后再聚焦更可靠。
+	launcher.inputPane.Focus()
+	launcher.Panel.Invalidate()
 }
 
-// hide 隐藏面板并清空本次搜索。查询在退出时清空，下一次打开就是干净的
-// 输入框，而不用等到显示时才重置。
+// hide 隐藏面板并保留当前查询、模式与选中项；重新打开时继续上一次的
+// 搜索。需要清空或退出时由 Escape 的处理决定。
 func (launcher *FishLauncher) hide() {
-	launcher.Query.Set("")
-	launcher.Selected.Set("")
 	launcher.Panel.Hide()
 }
 

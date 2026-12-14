@@ -2,6 +2,8 @@
 package pages
 
 import (
+	"math"
+
 	"fishlauncher/internal/design"
 	"fishlauncher/internal/icons"
 	"fishlauncher/internal/launcher"
@@ -14,13 +16,16 @@ import (
 // InputPane 是搜索栏：模式图标、查询输入框，以及网页模式下的搜索引擎
 // 选择器。查询、模式与选中引擎都由 app 的信号驱动。
 type InputPane struct {
-	// input 是搜索输入框的元素，保存它以便窗口每次显示时把焦点交还给它。
-	input        ui.Element
+	// input 是搜索输入框本身，保存它以便窗口显示时聚焦、隐藏时直接清空
+	// 编辑器里的文本，而不只依赖信号绑定。
+	input        *ui.TextInputElement
 	query        *ui.Signal[string]
 	searchMode   *ui.Signal[launcher.SearchMode]
 	searchEngine *ui.Signal[string]
 	// onSubmit 是 Enter 的处理函数，由 app 决定当前模式要做什么。
 	onSubmit func()
+	// onExit 是默认模式且查询为空时退出启动器的行为。
+	onExit func()
 }
 
 // NewInputPane 连接 app 持有的查询、搜索模式和搜索引擎信号，并接收 Enter
@@ -30,12 +35,14 @@ func NewInputPane(
 	searchMode *ui.Signal[launcher.SearchMode],
 	searchEngine *ui.Signal[string],
 	onSubmit func(),
+	onExit func(),
 ) *InputPane {
 	return &InputPane{
 		query:        query,
 		searchMode:   searchMode,
 		searchEngine: searchEngine,
 		onSubmit:     onSubmit,
+		onExit:       onExit,
 	}
 }
 
@@ -60,9 +67,12 @@ func (inputPane *InputPane) View() ui.Element {
 					if inputPane.onSubmit != nil {
 						inputPane.onSubmit()
 					}
-				}).
-				Label(locales.Search).
-				Style(design.SearchInput)
+				})
+			inputPane.input.Label(locales.Search)
+			inputPane.input.Style(design.SearchInput)
+			// Escape 由窗口快捷键处理：输入框先拿到它，若输入框不消费，
+			// 搜索模式选择器之类的浮层会先关闭，最后才轮到这里的逻辑。
+			ui.Shortcut(0, ui.KeyEscape, inputPane.escape)
 			ui.Show(inputPane.isWebSearchMode, func() {
 				inputPane.searchEngineSelect()
 			})
@@ -136,4 +146,29 @@ func (inputPane *InputPane) modeIcon() *ui.SVG {
 // Focus 把键盘焦点交给搜索输入框。
 func (inputPane *InputPane) Focus() {
 	inputPane.input.Focus()
+}
+
+// Clear 立即清空输入框的文本和查询信号。Escape 清空查询时直接改编辑器，
+// 不依赖信号绑定下一帧才刷新。
+func (inputPane *InputPane) Clear() {
+	inputPane.query.Set("")
+	if inputPane.input != nil && inputPane.input.Valid() {
+		inputPane.input.ReplaceText(0, math.MaxInt, "")
+	}
+}
+
+// escape 按当前模式和查询决定 Escape 的行为：有查询先清空；没有查询时，
+// 非默认模式退回默认模式，默认模式退出启动器。
+func (inputPane *InputPane) escape() {
+	if inputPane.query.Peek() != "" {
+		inputPane.Clear()
+		return
+	}
+	if inputPane.searchMode.Peek() != launcher.DefaultMode {
+		inputPane.searchMode.Set(launcher.DefaultMode)
+		return
+	}
+	if inputPane.onExit != nil {
+		inputPane.onExit()
+	}
 }
