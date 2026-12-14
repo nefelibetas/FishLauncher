@@ -1,4 +1,4 @@
-// Package apps 读取已安装应用、按名称过滤并缓存应用图标。
+// Package apps 读取已安装应用，按拼音、首字母和名称匹配，并缓存应用图标。
 package apps
 
 import (
@@ -10,6 +10,7 @@ import (
 
 	"fishlauncher/internal/design"
 	"fishlauncher/internal/launcher"
+	"fishlauncher/internal/search"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -22,15 +23,18 @@ const (
 	pollInterval = 5 * time.Minute
 	// iconDelay 让图标等输入停下来再画，避免第一次搜索时和输入抢主线程。
 	iconDelay = 100 * time.Millisecond
+	// iconGap 是相邻两个图标开始绘制的间隔。FileIcon 内部要回主线程，
+	// 一次画一批会把连续几帧卡住，所以逐个铺开。
+	iconGap = 50 * time.Millisecond
 	// pendingIcons 限制等待绘制的图标数量；快速滚动时只保留最近的一批。
 	pendingIcons = 48
 )
 
 // iconSlots 限制同时绘制图标的数量。FileIcon 内部仍要回主线程，
 // 一次加载太多图标会卡住界面。
-var iconSlots = make(chan struct{}, 4)
+var iconSlots = make(chan struct{}, 1)
 
-// Catalog 是已安装应用的缓存：应用列表、加载状态和图标信号。
+// Catalog 是已安装应用的缓存：应用列表、搜索索引、加载状态和图标信号。
 type Catalog struct {
 	// Apps 是已安装应用，启动时异步加载，之后定时刷新。
 	Apps *ui.Signal[[]mygo.InstalledApp]
@@ -43,9 +47,12 @@ type Catalog struct {
 	post func(func())
 	// scale 返回当前显示器缩放，用于计算图标像素尺寸。
 	scale func() float64
+	// iconFile 读取应用图标；测试可以替换它，正常路径是 Shell.FileIcon。
+	iconFile func(string, int) ([]byte, error)
 
 	lastLoad  time.Time
-	lower     map[string]string
+	index     *search.Index[launcher.ItemId]
+	appsByID  map[launcher.ItemId]mygo.InstalledApp
 	icons     map[string]*ui.Signal[ui.ImageSource]
 	pending   map[string]*ui.Signal[ui.ImageSource]
 	iconTimer *time.Timer
@@ -63,21 +70,22 @@ func New(post func(func()), scale func() float64) *Catalog {
 		scale = func() float64 { return 1 }
 	}
 	return &Catalog{
-		Apps:    ui.NewSignalFunc([]mygo.InstalledApp(nil), slices.Equal),
-		Version: ui.NewSignal(0),
-		Loading: ui.NewSignal(false),
-		post:    post,
-		scale:   scale,
-		lower:   map[string]string{},
-		icons:   map[string]*ui.Signal[ui.ImageSource]{},
-		pending: map[string]*ui.Signal[ui.ImageSource]{},
-		loading: map[string]bool{},
-		done:    map[string]bool{},
+		Apps:     ui.NewSignalFunc([]mygo.InstalledApp(nil), slices.Equal),
+		Version:  ui.NewSignal(0),
+		Loading:  ui.NewSignal(false),
+		post:     post,
+		scale:    scale,
+		iconFile: mygo.Shell.FileIcon,
+		appsByID: map[launcher.ItemId]mygo.InstalledApp{},
+		icons:    map[string]*ui.Signal[ui.ImageSource]{},
+		pending:  map[string]*ui.Signal[ui.ImageSource]{},
+		loading:  map[string]bool{},
+		done:     map[string]bool{},
 	}
 }
 
-// Load 异步读取已安装应用。读磁盘放在 goroutine，结果投递给 post 后再
-// 写信号，避免在主线程之外改状态。
+// Load 异步读取已安装应用并构建拼音索引。读磁盘和建索引都在 goroutine，
+// 结果投递给 post 后再替换索引和信号，避免在主线程之外改状态。
 func (c *Catalog) Load() {
 	if c.Loading.Peek() {
 		return
@@ -89,12 +97,16 @@ func (c *Catalog) Load() {
 		if err != nil {
 			log.Print("list apps: ", err)
 		}
+		var index *search.Index[launcher.ItemId]
+		var byID map[launcher.ItemId]mygo.InstalledApp
+		if err == nil {
+			// 拼音索引在后台构建；只有结果回到主线程后才替换旧索引。
+			index, byID = buildIndex(found)
+		}
 		c.post(func() {
 			if err == nil {
-				c.lower = make(map[string]string, len(found))
-				for _, app := range found {
-					c.lower[app.ID] = strings.ToLower(app.Name)
-				}
+				c.index = index
+				c.appsByID = byID
 				c.Apps.Set(found)
 				c.Version.Set(c.Version.Peek() + 1)
 			}
@@ -137,27 +149,46 @@ func (c *Catalog) WatchResults(query func() string, mode func() launcher.SearchM
 	)
 }
 
-// Search 按名称过滤已安装应用。InstalledApps 已经按系统显示名排序，这里
-// 只过滤、不重排，也不做相关度评分。
+// buildIndex 为一批应用建立拼音索引和 ID 查找表；由 Load 的 goroutine
+// 调用，返回值在主线程发布后只读。
+func buildIndex(found []mygo.InstalledApp) (*search.Index[launcher.ItemId], map[launcher.ItemId]mygo.InstalledApp) {
+	docs := make([]search.Document[launcher.ItemId], 0, len(found))
+	byID := make(map[launcher.ItemId]mygo.InstalledApp, len(found))
+	for _, app := range found {
+		key := launcher.AppId(app)
+		byID[key] = app
+		docs = append(docs, search.Document[launcher.ItemId]{
+			Key: key,
+			Fields: []search.Field{{
+				Text:   app.Name,
+				Pinyin: true,
+			}},
+		})
+	}
+	return search.New(docs), byID
+}
+
+// Search 按拼音、首字母、原文和拉丁词首匹配应用。结果已按匹配层级排序，
+// 同层级保持系统返回的应用顺序。
 func (c *Catalog) Search(query string, mode launcher.SearchMode) []launcher.ContentItem {
 	query = strings.TrimSpace(query)
-	if mode != launcher.ModeApps || query == "" {
+	if mode != launcher.ModeApps || query == "" || c.index == nil {
 		c.clearPendingIcons()
 		return nil
 	}
-	needle := strings.ToLower(query)
-	found := c.Apps.Peek()
-	items := make([]launcher.ContentItem, 0, len(found))
-	for _, app := range found {
-		name, ok := c.lower[app.ID]
+	matches := c.index.Search(query)
+	if len(matches) == 0 {
+		c.clearPendingIcons()
+		return nil
+	}
+	items := make([]launcher.ContentItem, 0, len(matches))
+	for _, match := range matches {
+		app, ok := c.appsByID[match.Key]
 		if !ok {
-			name = strings.ToLower(app.Name)
-		}
-		if !strings.Contains(name, needle) {
 			continue
 		}
 		items = append(items, launcher.ContentItem{
-			Id:      launcher.AppId(app),
+			Id:      match.Key,
 			Name:    app.Name,
 			Size:    -1,
 			IconKey: app.Path,
@@ -171,6 +202,9 @@ func (c *Catalog) Search(query string, mode launcher.SearchMode) []launcher.Cont
 
 // App 返回条目 ID 对应的应用。
 func (c *Catalog) App(id launcher.ItemId) (mygo.InstalledApp, bool) {
+	if app, ok := c.appsByID[id]; ok {
+		return app, true
+	}
 	for _, app := range c.Apps.Peek() {
 		if launcher.AppId(app) == id {
 			return app, true
@@ -242,14 +276,37 @@ func (c *Catalog) clearPendingIcons() {
 	}
 }
 
-// flushIcons 在主线程开始绘制停顿期间登记的图标。
+// flushIcons 在主线程开始绘制停顿期间登记的图标。每次只启动一个，并在
+// iconGap 后处理下一个，避免一次搜索换结果时连续调用 FileIcon 卡住界面。
 func (c *Catalog) flushIcons() {
 	c.iconTimer = nil
-	pending := c.pending
-	c.pending = map[string]*ui.Signal[ui.ImageSource]{}
-	for path, sig := range pending {
-		c.loadIcon(sig, path)
+	if len(c.loading) > 0 {
+		c.scheduleIconFlush(iconGap)
+		return
 	}
+	var (
+		path string
+		sig  *ui.Signal[ui.ImageSource]
+	)
+	for path, sig = range c.pending {
+		break
+	}
+	if sig == nil {
+		return
+	}
+	delete(c.pending, path)
+	c.loadIcon(sig, path)
+	if len(c.pending) > 0 {
+		c.scheduleIconFlush(iconGap)
+	}
+}
+
+// scheduleIconFlush 推迟下一次图标绘制；已有计时器时重新计时。
+func (c *Catalog) scheduleIconFlush(delay time.Duration) {
+	if c.iconTimer != nil {
+		c.iconTimer.Stop()
+	}
+	c.iconTimer = time.AfterFunc(delay, func() { c.post(c.flushIcons) })
 }
 
 // loadIcon 异步绘制一个图标并写回它的信号。虚拟列表只构建可见行，所以
@@ -263,7 +320,11 @@ func (c *Catalog) loadIcon(sig *ui.Signal[ui.ImageSource], path string) {
 	go func() {
 		iconSlots <- struct{}{}
 		defer func() { <-iconSlots }()
-		png, err := mygo.Shell.FileIcon(path, size)
+		load := c.iconFile
+		if load == nil {
+			load = mygo.Shell.FileIcon
+		}
+		png, err := load(path, size)
 		var src ui.ImageSource
 		if err == nil {
 			src, err = ui.DecodeImage(png)
