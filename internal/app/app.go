@@ -37,6 +37,7 @@ const (
 type FishLauncher struct {
 	inputPane       *pages.InputPane
 	contentPane     *pages.ContentPane
+	utilityPane     *pages.UtilityPane
 	addEngineForm   *pages.AddEngineForm
 	addBookmarkForm *pages.AddBookmarkForm
 	// 共享搜索状态
@@ -160,6 +161,7 @@ func NewLauncher() *FishLauncher {
 		launcher.openAddEngine, launcher.cancelAddEngine, launcher.cancelAddBookmark,
 		launcher.activateSelected, launcher.hide,
 	)
+	launcher.utilityPane = pages.NewUtilityPane(launcher.contentPane, nil)
 	return launcher
 }
 
@@ -176,9 +178,12 @@ func (l *FishLauncher) View() {
 		return style.Attr{}
 	}))
 	ui.Column().Style(design.Page).Children(func() {
+		ui.Shortcut(ui.Ctrl, ui.KeyEnter, l.activateSelectedAsAdmin)
 		l.inputPane.View()
 		components.HorizontalSpacer()
 		l.contentPane.View()
+		components.HorizontalSpacer()
+		l.utilityPane.View()
 	})
 }
 
@@ -326,7 +331,6 @@ func clipboardContentItems(entries []clipboard.Entry, query string) []launcher.C
 		items = append(items, launcher.ContentItem{
 			Id:         launcher.ClipboardId(entry.ID),
 			Icon:       clipboardItemIcon(entry.Kind),
-			IconColor:  clipboardItemColor(entry.Kind),
 			Name:       name,
 			Highlights: launcher.LiteralHighlights(name, query),
 			Size:       -1,
@@ -344,17 +348,6 @@ func clipboardItemIcon(kind clipboard.Kind) *ui.SVG {
 		return icons.Image
 	default:
 		return icons.Clipboard
-	}
-}
-
-func clipboardItemColor(kind clipboard.Kind) style.Color {
-	switch kind {
-	case clipboard.KindFiles:
-		return design.Warning
-	case clipboard.KindImage:
-		return design.Success
-	default:
-		return design.Accent
 	}
 }
 
@@ -540,6 +533,19 @@ func (launcher *FishLauncher) Ready() {
 	go launcher.processClipboardCaptures()
 	mygo.Clipboard.OnChanged(launcher.captureClipboard)
 	launcher.captureClipboard()
+}
+
+// activateSelectedAsAdmin 处理 Ctrl+Enter：仅对当前选中的应用以管理员身份
+// 运行；其他条目或添加表单打开时忽略。
+func (l *FishLauncher) activateSelectedAsAdmin() {
+	if l.AddingEngine.Peek() || l.AddingBookmark.Peek() {
+		return
+	}
+	item, ok := l.contentPane.SelectedItem()
+	if !ok || !strings.HasPrefix(string(item.Id), "app:") {
+		return
+	}
+	l.runAsAdmin(item)
 }
 
 // activateSelected 处理输入框的 Enter：网页模式直接用默认浏览器搜索，

@@ -113,6 +113,69 @@ var (
 		style.NoShrink(true),
 	)
 
+	// UtilityBar 是内容区下方的工具栏：左侧动态快捷键提示，右侧固定设置入口。
+	UtilityBar = style.Of(
+		style.Direction(style.Horizontal),
+		style.Width(style.Fill),
+		style.Height(UtilityHeight),
+		style.Align(style.Center),
+		style.Justify(style.SpaceBetween),
+		style.Padding(0, SpaceMD),
+		style.NoShrink(true),
+	)
+	// UtilityHints 是左侧动态快捷键提示组。
+	UtilityHints = style.Of(
+		style.Direction(style.Horizontal),
+		style.Align(style.Center),
+		style.Gap(SpaceLG),
+	)
+	// UtilityHint 是单个快捷键提示：按键帽 + 动作文本。
+	UtilityHint = style.Of(
+		style.Direction(style.Horizontal),
+		style.Align(style.Center),
+		style.Gap(SpaceXS),
+	)
+	// UtilityKey 是按键帽，比列表文本更小。
+	UtilityKey = style.Of(
+		style.FontSize(FontCaption),
+		style.TextColor(TextMuted),
+		style.Background(RowHover),
+		style.BorderWidth(1),
+		style.BorderColor(Border),
+		style.Radius(4),
+		style.Padding(1, 6),
+		style.NoWrap(true),
+	)
+	// UtilityLabel 是按键对应的动作文本。
+	UtilityLabel = style.Of(
+		style.FontSize(FontCaption),
+		style.TextColor(TextMuted),
+		style.NoWrap(true),
+	)
+	// UtilitySettings 是右侧设置入口，图标与文本并排。
+	UtilitySettings = style.Of(
+		style.Direction(style.Horizontal),
+		style.Align(style.Center),
+		style.Gap(SpaceXS),
+		style.Padding(SpaceXS, SpaceSM),
+		style.Radius(RadiusSmall),
+		style.Hover(style.Background(RowHover)),
+		style.Cursor(style.CursorPointer),
+		MotionColors,
+	)
+	// UtilitySettingsIcon 是设置入口的图标。
+	UtilitySettingsIcon = style.Of(
+		style.Width(UtilityIcon),
+		style.Height(UtilityIcon),
+		style.TextColor(TextMuted),
+	)
+	// UtilitySettingsText 是设置入口的文本。
+	UtilitySettingsText = style.Of(
+		style.FontSize(FontCaption),
+		style.TextColor(TextMuted),
+		style.NoWrap(true),
+	)
+
 	// Form 是添加表单的外层：直接平铺在内容区，不套卡片。
 	Form = style.Of(
 		style.Width(style.Fill),
@@ -205,6 +268,7 @@ var (
 		style.Gap(SpaceMD),
 		style.Padding(SpaceSM, SpaceMD),
 		style.MinHeight(RowMinHeight),
+		style.TextColor(Text),
 		style.Radius(RadiusMedium),
 		style.Hover(style.Background(RowHover)),
 		style.Focused(style.Background(RowHover)),

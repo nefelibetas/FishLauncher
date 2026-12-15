@@ -142,7 +142,7 @@ func (contentPane *ContentPane) selectedClipboardEntry() (clipboard.Entry, bool)
 // clipboardPreviewContent 建立选中条目的标题、内容预览和元数据。
 func (contentPane *ContentPane) clipboardPreviewContent(entry clipboard.Entry) {
 	ui.Row().Style(design.ClipboardPreviewHeader).Children(func() {
-		iconElement(clipboardKindIcon(entry.Kind), clipboardKindColor(entry.Kind), design.ClipboardPreviewKindIcon)
+		ui.Icon(clipboardKindIcon(entry.Kind)).Style(design.ClipboardPreviewKindIcon)
 		ui.Text(clipboardKindLabel(entry.Kind)).Style(design.ClipboardPreviewTitle)
 		ui.Box().Style(style.Grow(1))
 		ui.Text(formatTime(entry.CapturedAt)).Style(design.RowMetaText)
@@ -278,17 +278,6 @@ func clipboardKindIcon(kind clipboard.Kind) *ui.SVG {
 		return icons.Image
 	default:
 		return icons.Clipboard
-	}
-}
-
-func clipboardKindColor(kind clipboard.Kind) style.Color {
-	switch kind {
-	case clipboard.KindFiles:
-		return design.Warning
-	case clipboard.KindImage:
-		return design.Success
-	default:
-		return design.Accent
 	}
 }
 

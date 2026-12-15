@@ -443,6 +443,18 @@ func (contentPane *ContentPane) activateItem(item launcher.ContentItem) {
 	}
 }
 
+// SelectedItem 返回当前选中的可见条目；没有选中或列表为空时返回 false。
+// 它读取信号，适合在绑定或事件处理器里调用。
+func (contentPane *ContentPane) SelectedItem() (launcher.ContentItem, bool) {
+	selected := contentPane.selected.Get()
+	for _, item := range contentPane.visibleItems() {
+		if item.Id == selected {
+			return item, true
+		}
+	}
+	return launcher.ContentItem{}, false
+}
+
 // moveSelection 把选中项移动 delta 格（+1 向下，-1 向上）。没有选中项时
 // 向下选第一项、向上选最后一项，到两端后环绕。
 func (contentPane *ContentPane) moveSelection(delta int) {
