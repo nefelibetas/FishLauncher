@@ -12,9 +12,13 @@ import (
 )
 
 type fakeScanner struct {
-	volumes []ntfs.Volume
-	batches [][]ntfs.Entry
-	err     error
+	volumes    []ntfs.Volume
+	batches    [][]ntfs.Entry
+	err        error
+	journal    ntfs.Journal
+	journalErr error
+	changes    func(context.Context, string, int64) (ntfs.UsnBatch, error)
+	scanCalls  *int
 }
 
 func (f fakeScanner) Volumes() ([]ntfs.Volume, error) {
@@ -22,14 +26,26 @@ func (f fakeScanner) Volumes() ([]ntfs.Volume, error) {
 }
 
 func (f fakeScanner) Journal(string) (ntfs.Journal, error) {
-	return ntfs.Journal{JournalID: 1, FirstUSN: 0, NextUSN: 100}, nil
+	if f.journalErr != nil {
+		return ntfs.Journal{}, f.journalErr
+	}
+	if f.journal == (ntfs.Journal{}) {
+		return ntfs.Journal{JournalID: 1, FirstUSN: 0, NextUSN: 100}, nil
+	}
+	return f.journal, nil
 }
 
-func (f fakeScanner) Changes(context.Context, string, int64) (ntfs.UsnBatch, error) {
+func (f fakeScanner) Changes(ctx context.Context, volumeID string, since int64) (ntfs.UsnBatch, error) {
+	if f.changes != nil {
+		return f.changes(ctx, volumeID, since)
+	}
 	return ntfs.UsnBatch{}, nil
 }
 
 func (f fakeScanner) Scan(context.Context, string) iter.Seq2[[]ntfs.Entry, error] {
+	if f.scanCalls != nil {
+		*f.scanCalls++
+	}
 	return func(yield func([]ntfs.Entry, error) bool) {
 		if f.err != nil {
 			yield(nil, f.err)

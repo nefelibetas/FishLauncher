@@ -5,6 +5,7 @@ import (
 	"errors"
 	"iter"
 	"log"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -80,6 +81,14 @@ type Catalog struct {
 	volumes   []*volumeState
 	watchOnce sync.Once
 	mu        sync.RWMutex
+
+	// databasePath 是文件索引缓存的位置；空字符串表示不读写数据库。
+	databasePath string
+	// dirty 表示当前内存状态还没有写入数据库。
+	dirty bool
+	// generation 在索引内容或 checkpoint 变化时递增，避免保存期间的新改动
+	// 被误标为已落盘。
+	generation uint64
 }
 
 // NewCatalog 创建文件目录。post 必须把函数投递回主线程。
@@ -88,10 +97,11 @@ func NewCatalog(post func(func())) *Catalog {
 		post = func(fn func()) { fn() }
 	}
 	return &Catalog{
-		Loading: ui.NewSignal(false),
-		Error:   ui.NewSignal(""),
-		Version: ui.NewSignal(0),
-		post:    post,
+		Loading:      ui.NewSignal(false),
+		Error:        ui.NewSignal(""),
+		Version:      ui.NewSignal(0),
+		post:         post,
+		databasePath: defaultDatabasePath(),
 	}
 }
 
@@ -103,7 +113,7 @@ func (catalog *Catalog) Load() {
 	catalog.Loading.Set(true)
 	catalog.Error.Set("")
 	go func() {
-		built, err := catalog.scanAll()
+		built, dirty, err := catalog.loadAll()
 		key := ""
 		if err != nil {
 			log.Print("load file index: ", err)
@@ -116,6 +126,8 @@ func (catalog *Catalog) Load() {
 			if err == nil {
 				catalog.mu.Lock()
 				catalog.volumes = built
+				catalog.dirty = dirty
+				catalog.generation++
 				catalog.mu.Unlock()
 				catalog.Version.Set(catalog.Version.Peek() + 1)
 				catalog.watchOnce.Do(func() { go catalog.watch() })
@@ -154,30 +166,122 @@ func (catalog *Catalog) scanAll() ([]*volumeState, error) {
 		if volume.MountPoint == "" {
 			continue
 		}
-		// 在扫描 MFT 前记录 checkpoint，扫描期间发生的变更由 USN 回放补上。
-		journal, journalErr := source.Journal(volume.ID)
-		journalActive := journalErr == nil
-		if journalErr != nil && !errors.Is(journalErr, ntfs.ErrJournalNotActive) {
-			log.Printf("file journal %s: %v", volume.ID, journalErr)
-		}
-		raw, err := scanVolume(source, volume.ID)
+		state, err := scanVolumeState(source, volume)
 		if err != nil {
 			return nil, err
-		}
-		raw = FilterExcluded(raw)
-		state := &volumeState{
-			id:            volume.ID,
-			root:          volume.MountPoint,
-			base:          Build(raw),
-			journalActive: journalActive,
-		}
-		if journalActive {
-			state.journalID = journal.JournalID
-			state.checkpoint = journal.NextUSN
 		}
 		built = append(built, state)
 	}
 	return built, nil
+}
+
+// scanVolumeState 对单个卷做一次全量 MFT 扫描，并在扫描前记录 USN checkpoint。
+func scanVolumeState(source scanner, volume ntfs.Volume) (*volumeState, error) {
+	// 在扫描 MFT 前记录 checkpoint，扫描期间发生的变更由 USN 回放补上。
+	journal, journalErr := source.Journal(volume.ID)
+	journalActive := journalErr == nil
+	if journalErr != nil && !errors.Is(journalErr, ntfs.ErrJournalNotActive) {
+		log.Printf("file journal %s: %v", volume.ID, journalErr)
+	}
+	raw, err := scanVolume(source, volume.ID)
+	if err != nil {
+		return nil, err
+	}
+	raw = FilterExcluded(raw)
+	state := &volumeState{
+		id:            volume.ID,
+		root:          volume.MountPoint,
+		base:          Build(raw),
+		journalActive: journalActive,
+	}
+	if journalActive {
+		state.journalID = journal.JournalID
+		state.checkpoint = journal.NextUSN
+	}
+	return state, nil
+}
+
+// loadAll 优先读取数据库缓存并用 USN 补上退出后的变化；缓存不存在、
+// 损坏或无法补差时回退到全量扫描。返回值 dirty 表示内存状态还没有
+// 写入数据库。
+func (catalog *Catalog) loadAll() ([]*volumeState, bool, error) {
+	source, err := catalog.ensureScanner()
+	if err != nil {
+		return nil, false, err
+	}
+	volumes, err := source.Volumes()
+	if err != nil {
+		return nil, false, err
+	}
+	saved := make(map[string]*volumeState)
+	if catalog.databasePath != "" && databaseExists(catalog.databasePath) {
+		states, err := readDatabase(catalog.databasePath)
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				log.Printf("read file database %s: %v", catalog.databasePath, err)
+			}
+		} else {
+			for _, state := range states {
+				saved[state.id] = state
+			}
+		}
+	}
+	built := make([]*volumeState, 0, len(volumes))
+	dirty := false
+	for _, volume := range volumes {
+		if volume.MountPoint == "" {
+			continue
+		}
+		if state := saved[volume.ID]; state != nil {
+			state.root = volume.MountPoint
+			if updated, ok := catchUpVolume(source, volume, state); ok {
+				if updated {
+					dirty = true
+				}
+				built = append(built, state)
+				continue
+			}
+		}
+		state, err := scanVolumeState(source, volume)
+		if err != nil {
+			return nil, false, err
+		}
+		dirty = true
+		built = append(built, state)
+	}
+	return built, dirty, nil
+}
+
+// catchUpVolume 用 USN Journal 把数据库中的卷状态推进到当前时刻。
+// 返回第二个值 false 表示缓存已不可靠，需要对这一卷重新全量扫描。
+func catchUpVolume(source scanner, volume ntfs.Volume, state *volumeState) (bool, bool) {
+	if !state.journalActive {
+		return false, false
+	}
+	journal, err := source.Journal(volume.ID)
+	if err != nil || journal.JournalID != state.journalID {
+		return false, false
+	}
+	if state.checkpoint < journal.FirstUSN || state.checkpoint > journal.NextUSN {
+		return false, false
+	}
+	if state.checkpoint == journal.NextUSN {
+		return false, true
+	}
+	batch, err := source.Changes(context.Background(), volume.ID, state.checkpoint)
+	if err != nil {
+		return false, false
+	}
+	if batch.Wrapped || batch.JournalID != state.journalID ||
+		batch.NextUSN < journal.NextUSN || len(batch.Changes) > maxDeltaChanges {
+		return false, false
+	}
+	changed := state.applyChanges(batch.Changes)
+	advanced := batch.NextUSN > state.checkpoint
+	if advanced {
+		state.checkpoint = batch.NextUSN
+	}
+	return changed || advanced, true
 }
 
 func scanVolume(source scanner, volumeID string) ([]RawEntry, error) {
@@ -198,6 +302,31 @@ func scanVolume(source scanner, volumeID string) ([]RawEntry, error) {
 		}
 	}
 	return raw, nil
+}
+
+// Save 把当前内存索引写入数据库。内容未变化或没有可保存的卷时直接返回。
+// 写盘完成后才清除 dirty 标记，期间发生的新变更不会被误认为已保存。
+func (catalog *Catalog) Save() error {
+	catalog.mu.Lock()
+	path := catalog.databasePath
+	if path == "" || !catalog.dirty || len(catalog.volumes) == 0 {
+		catalog.mu.Unlock()
+		return nil
+	}
+	generation := catalog.generation
+	volumes := snapshotVolumes(catalog.volumes)
+	catalog.mu.Unlock()
+
+	if err := writeDatabase(path, volumes); err != nil {
+		return err
+	}
+
+	catalog.mu.Lock()
+	if catalog.generation == generation {
+		catalog.dirty = false
+	}
+	catalog.mu.Unlock()
+	return nil
 }
 
 // Search 按文件名前缀优先、包含其次的顺序返回最多 MaxResults 条结果。
@@ -305,8 +434,13 @@ func (catalog *Catalog) pollChanges() {
 			continue
 		}
 		changed := volume.applyChanges(batch.Changes)
-		if batch.NextUSN > volume.checkpoint {
+		advanced := batch.NextUSN > volume.checkpoint
+		if advanced {
 			volume.checkpoint = batch.NextUSN
+		}
+		if changed || advanced {
+			catalog.dirty = true
+			catalog.generation++
 		}
 		needsReload := len(volume.delta) > maxDeltaChanges
 		catalog.mu.Unlock()

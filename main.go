@@ -22,6 +22,12 @@ func main() {
 	// Quitting 区分“真正退出”和“只是隐藏面板”，供窗口关闭与托盘菜单判断。
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) { launcher.Quitting = true })
 	mygo.App.OnQuitCanceled(func() { launcher.Quitting = false })
+	// OnWillQuit 在系统关机/注销时也会同步调用，适合把文件索引缓存落盘。
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		if err := launcher.Files.Save(); err != nil {
+			log.Print("save file database: ", err)
+		}
+	})
 	mygo.App.WhenReady(func() {
 		launcher.Ready()
 	})
