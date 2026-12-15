@@ -11,8 +11,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// UtilityPane 是主内容区下方的工具栏：左侧随当前选中对象和模式显示
-// 可用快捷键提示，右侧固定显示设置入口。
+// UtilityPane 是主内容区下方的工具栏：左侧固定显示设置入口，右侧随
+// 当前选中对象和模式显示可用快捷键提示。
 type UtilityPane struct {
 	contentPane *ContentPane
 	onSettings  func()
@@ -55,7 +55,7 @@ func utilityHint(key, label string) {
 	})
 }
 
-// hints 返回左侧主操作文本以及是否显示管理员运行提示。主文本对应
+// hints 返回右侧主操作文本以及是否显示管理员运行提示。主文本对应
 // Enter 实际执行的动作：应用是运行、文件是打开、剪贴板是复制，网页
 // 输入关键词时是搜索，添加表单打开时是添加。
 func (pane *UtilityPane) hints() (label string, admin bool) {

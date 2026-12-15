@@ -36,3 +36,15 @@ func OpenWith(path string) error {
 func ShowProperties(path string) error {
 	return showProperties(path)
 }
+
+// IsElevated 报告当前进程是否以管理员权限运行；非 Windows 平台始终为 true。
+func IsElevated() bool {
+	return isElevated()
+}
+
+// RelaunchElevated 通过 UAC 以管理员身份启动当前程序的另一个实例，并带上
+// 原有命令行参数。返回 true 表示提权后的新进程已经启动，调用方应当退出；
+// 用户取消或启动失败时返回 false。
+func RelaunchElevated() bool {
+	return relaunchElevated()
+}

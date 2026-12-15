@@ -2,6 +2,7 @@ package main
 
 import (
 	"fishlauncher/internal/app"
+	"fishlauncher/internal/shell"
 	"log"
 
 	"github.com/egoist/mygo"
@@ -9,6 +10,12 @@ import (
 
 // main 启动 FishLauncher：单实例运行，就绪后创建面板并进入事件循环。
 func main() {
+	// 读取 NTFS MFT 和 USN Journal 需要管理员权限。普通权限启动时先通过
+	// UAC 申请提权并重启自身；用户取消提权则继续以普通权限运行，文件搜索
+	// 会显示需要管理员权限的提示。
+	if !shell.IsElevated() && shell.RelaunchElevated() {
+		return
+	}
 	// 已有实例时直接退出，第二次启动会通过 OnSecondInstance 通知原实例。
 	if !mygo.App.RequestSingleInstanceLock() {
 		return

@@ -113,17 +113,17 @@ var (
 		style.NoShrink(true),
 	)
 
-	// UtilityBar 是内容区下方的工具栏：左侧动态快捷键提示，右侧固定设置入口。
+	// UtilityBar 是内容区下方的工具栏：左侧固定设置入口，右侧动态快捷键提示。
 	UtilityBar = style.Of(
 		style.Direction(style.Horizontal),
 		style.Width(style.Fill),
 		style.Height(UtilityHeight),
 		style.Align(style.Center),
 		style.Justify(style.SpaceBetween),
-		style.Padding(0, SpaceMD),
+		style.Padding(0, SpaceSM),
 		style.NoShrink(true),
 	)
-	// UtilityHints 是左侧动态快捷键提示组。
+	// UtilityHints 是右侧动态快捷键提示组。
 	UtilityHints = style.Of(
 		style.Direction(style.Horizontal),
 		style.Align(style.Center),
@@ -152,12 +152,12 @@ var (
 		style.TextColor(TextMuted),
 		style.NoWrap(true),
 	)
-	// UtilitySettings 是右侧设置入口，图标与文本并排。
+	// UtilitySettings 是左侧设置入口，图标与文本并排。
 	UtilitySettings = style.Of(
 		style.Direction(style.Horizontal),
 		style.Align(style.Center),
 		style.Gap(SpaceXS),
-		style.Padding(SpaceXS, SpaceSM),
+		style.Padding(SpaceXS, SpaceXS),
 		style.Radius(RadiusSmall),
 		style.Hover(style.Background(RowHover)),
 		style.Cursor(style.CursorPointer),
