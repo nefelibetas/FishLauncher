@@ -5,7 +5,9 @@ import (
 	"errors"
 	"iter"
 	"log"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"fishlauncher/internal/modules/ntfs"
@@ -24,15 +26,33 @@ const (
 	ErrorFailed = "failed"
 )
 
+const (
+	journalPollInterval = time.Second
+	// maxDeltaChanges 超过后触发一次全量重建，避免 USN 覆盖层无限增长。
+	maxDeltaChanges = 50_000
+)
+
 type scanner interface {
 	Volumes() ([]ntfs.Volume, error)
 	Scan(ctx context.Context, volumeID string) iter.Seq2[[]ntfs.Entry, error]
+	Journal(volumeID string) (ntfs.Journal, error)
+	Changes(ctx context.Context, volumeID string, since int64) (ntfs.UsnBatch, error)
 }
 
-type volumeIndex struct {
+// volumeState 是单个卷的基础索引和 USN 增量覆盖层。
+type volumeState struct {
 	id    string
 	root  string
-	index *Index
+	base  *Index
+	delta map[uint32]RawEntry
+
+	// deleted 标记基础索引中已被修改/删除的记录对应的引用。
+	deleted    map[Ref]struct{}
+	deltaIndex *Index
+
+	journalID     int64
+	checkpoint    int64
+	journalActive bool
 }
 
 // Result 是文件搜索的一条结果。
@@ -46,13 +66,13 @@ type Result struct {
 	Volume string
 }
 
-// Catalog 异步扫描 NTFS 卷并持有一份只读文件索引。
+// Catalog 异步扫描 NTFS 卷，并在运行期间用 USN Journal 维护增量。
 type Catalog struct {
 	// Loading 表示正在枚举卷和读取 MFT。
 	Loading *ui.Signal[bool]
 	// Error 是 ErrorAccessDenied、ErrorFailed 或空字符串。
 	Error *ui.Signal[string]
-	// Version 在索引发布或失败后递增，驱动搜索结果重建。
+	// Version 在索引发布、USN 更新或失败后递增，驱动搜索结果重建。
 	Version *ui.Signal[int]
 
 	post    func(func())
@@ -92,8 +112,11 @@ func (catalog *Catalog) Load() {
 		}
 		catalog.post(func() {
 			if err == nil {
+				catalog.mu.Lock()
 				catalog.volumes = built
+				catalog.mu.Unlock()
 				catalog.Version.Set(catalog.Version.Peek() + 1)
+				catalog.watchOnce.Do(func() { go catalog.watch() })
 			}
 			catalog.Error.Set(key)
 			catalog.Loading.Set(false)
@@ -101,23 +124,39 @@ func (catalog *Catalog) Load() {
 	}()
 }
 
-func (catalog *Catalog) scanAll() ([]volumeIndex, error) {
-	source := catalog.scanner
-	if source == nil {
-		var err error
-		source, err = ntfs.NewScanner()
-		if err != nil {
-			return nil, err
-		}
+func (catalog *Catalog) ensureScanner() (scanner, error) {
+	catalog.mu.Lock()
+	defer catalog.mu.Unlock()
+	if catalog.scanner != nil {
+		return catalog.scanner, nil
+	}
+	source, err := ntfs.NewScanner()
+	if err != nil {
+		return nil, err
+	}
+	catalog.scanner = source
+	return source, nil
+}
+
+func (catalog *Catalog) scanAll() ([]*volumeState, error) {
+	source, err := catalog.ensureScanner()
+	if err != nil {
+		return nil, err
 	}
 	volumes, err := source.Volumes()
 	if err != nil {
 		return nil, err
 	}
-	built := make([]volumeIndex, 0, len(volumes))
+	built := make([]*volumeState, 0, len(volumes))
 	for _, volume := range volumes {
 		if volume.MountPoint == "" {
 			continue
+		}
+		// 在扫描 MFT 前记录 checkpoint，扫描期间发生的变更由 USN 回放补上。
+		journal, journalErr := source.Journal(volume.ID)
+		journalActive := journalErr == nil
+		if journalErr != nil && !errors.Is(journalErr, ntfs.ErrJournalNotActive) {
+			log.Printf("file journal %s: %v", volume.ID, journalErr)
 		}
 		raw, err := scanVolume(source, volume.ID)
 		if err != nil {
@@ -163,58 +202,33 @@ func (catalog *Catalog) Search(query string) []Result {
 // 每次调用都按当前 limit 重新扫描；页面通过提高 limit 追加。
 func (catalog *Catalog) SearchLimit(query string, limit int) ([]Result, bool) {
 	query = strings.TrimSpace(query)
-	if query == "" || len(catalog.volumes) == 0 || limit <= 0 {
+	if query == "" || limit <= 0 {
+		return nil, false
+	}
+	catalog.mu.RLock()
+	defer catalog.mu.RUnlock()
+	if len(catalog.volumes) == 0 {
 		return nil, false
 	}
 	results := make([]Result, 0, min(limit, 64))
 	hasMore := false
-	for volumeIndex, volume := range catalog.volumes {
+	for index, volume := range catalog.volumes {
 		remaining := limit - len(results)
 		if remaining <= 0 {
 			break
 		}
-		// 多取一条用于判断当前卷是否还有更多结果。
-		refs := volume.index.SearchLimit(query, remaining+1)
-		if len(refs) > remaining {
+		hits, more := volume.search(query, remaining+1)
+		if more || len(hits) > remaining {
 			hasMore = true
-			refs = refs[:remaining]
 		}
-		for _, ref := range refs {
-			entry, ok := volume.index.EntryAt(ref)
-			if !ok {
-				continue
-			}
-			path, ok := volume.index.PathOf(ref, volume.root)
-			if !ok {
-				continue
-			}
-			base, ok := volume.index.BaseAt(ref)
-			if !ok {
-				continue
-			}
-			name := string(volume.index.NameBytes(entry.NameID))
-			if name == "" {
-				continue
-			}
-			isDir := entry.EntryFlags()&FlagDirectory != 0
-			size := int64(base.Size)
-			if isDir {
-				size = -1
-			}
-			results = append(results, Result{
-				Name:   name,
-				Path:   path,
-				Size:   size,
-				MTime:  time.Unix(int64(base.MTime), 0),
-				IsDir:  isDir,
-				Ref:    ref,
-				Volume: volume.id,
-			})
+		if len(hits) > remaining {
+			hits = hits[:remaining]
 		}
+		results = append(results, hits...)
 		if len(results) >= limit {
 			if !hasMore {
-				for _, rest := range catalog.volumes[volumeIndex+1:] {
-					if len(rest.index.SearchLimit(query, 1)) > 0 {
+				for _, rest := range catalog.volumes[index+1:] {
+					if hits, more := rest.search(query, 1); more || len(hits) > 0 {
 						hasMore = true
 						break
 					}
