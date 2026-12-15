@@ -11,6 +11,7 @@ import (
 	"fishlauncher/internal/clipboard"
 	"fishlauncher/internal/components"
 	"fishlauncher/internal/design"
+	"fishlauncher/internal/files"
 	"fishlauncher/internal/icons"
 	"fishlauncher/internal/launcher"
 	"fishlauncher/internal/pages"
@@ -53,6 +54,8 @@ type FishLauncher struct {
 	Results *ui.Signal[[]launcher.ContentItem]
 	// 已安装应用目录：列表、搜索和图标缓存
 	Apps *apps.Catalog
+	// 文件索引：全盘 NTFS 文件名与元数据
+	Files *files.Catalog
 	// 当前显示器缩放，用于计算图标像素尺寸
 	iconScale float64
 	// 网页搜索使用的搜索引擎 Id
@@ -117,10 +120,11 @@ func NewLauncher() *FishLauncher {
 		func(fn func()) { launcher.Panel.Update(fn) },
 		func() float64 { return launcher.iconScale },
 	)
+	launcher.Files = files.NewCatalog(func(fn func()) { launcher.Panel.Update(fn) })
 	launcher.addEngineForm = pages.NewAddEngineForm(launcher.addSearchEngine, launcher.cancelAddEngine)
 	launcher.contentPane = pages.NewContentPane(
 		query, searchMode, searchEngine, engineSignal, actions, results, selected,
-		launcher.Apps.Loading, adding, launcher.addEngineForm,
+		launcher.Apps.Loading, launcher.Files.Loading, launcher.Files.Error, adding, launcher.addEngineForm,
 		clipboardEntries,
 		launcher.activateItem, launcher.Apps.Icon,
 		func() {
@@ -170,6 +174,7 @@ func (l *FishLauncher) watchResults() {
 		query          string
 		mode           launcher.SearchMode
 		version        int
+		filesVersion   int
 		clipboardCount int
 	}
 	ui.Watch(
@@ -178,6 +183,7 @@ func (l *FishLauncher) watchResults() {
 				query:          l.Query.Get(),
 				mode:           l.SearchMode.Get(),
 				version:        l.Apps.Version.Get(),
+				filesVersion:   l.Files.Version.Get(),
 				clipboardCount: len(l.ClipboardEntries.Get()),
 			}
 		},
@@ -186,6 +192,8 @@ func (l *FishLauncher) watchResults() {
 			switch s.mode {
 			case launcher.ModeApps:
 				items = l.Apps.Search(s.query, s.mode)
+			case launcher.ModeFiles:
+				items = fileContentItems(l.Files.Search(s.query))
 			case launcher.ModeClipboard:
 				entries := clipboard.Filter(l.ClipboardEntries.Peek(), s.query)
 				items = clipboardContentItems(entries)
@@ -249,6 +257,22 @@ func clipboardEntriesEqual(a, b []clipboard.Entry) bool {
 		}
 	}
 	return true
+}
+
+// fileContentItems 把文件搜索结果转换成列表行；文件图标按完整路径懒加载。
+func fileContentItems(results []files.Result) []launcher.ContentItem {
+	items := make([]launcher.ContentItem, 0, len(results))
+	for _, result := range results {
+		items = append(items, launcher.ContentItem{
+			Id:         launcher.FileId(result.Path),
+			IconKey:    result.Path,
+			Name:       result.Name,
+			Path:       result.Path,
+			Size:       result.Size,
+			LatestTime: result.MTime,
+		})
+	}
+	return items
 }
 
 // clipboardContentItems 把剪贴板历史转换成左侧列表行。
@@ -427,6 +451,8 @@ func (launcher *FishLauncher) Ready() {
 	launcher.setUpTray()
 	// 应用列表启动时读一次，之后由定时器刷新（MyGo 没有安装/卸载事件）。
 	launcher.Apps.Load()
+	// 文件索引在启动时建立一次；没有管理员权限时由内容区显示提示。
+	launcher.Files.Load()
 	go launcher.Apps.Poll()
 	// 自定义引擎的图标要等面板存在后再异步回到主线程更新。
 	launcher.refreshCustomEngineIcons()
@@ -503,6 +529,18 @@ func (l *FishLauncher) activateItem(item launcher.ContentItem) {
 		l.clearQuery()
 		l.hide()
 		openSystemSettings("ms-settings:")
+		return
+	}
+	if strings.HasPrefix(string(item.Id), "file:") {
+		path := item.Path
+		if path == "" {
+			path = strings.TrimPrefix(string(item.Id), "file:")
+		}
+		l.clearQuery()
+		l.hide()
+		if err := mygo.Shell.OpenPath(path); err != nil {
+			log.Print("open file: ", err)
+		}
 		return
 	}
 	app, ok := l.Apps.App(item.Id)

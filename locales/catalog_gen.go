@@ -290,6 +290,54 @@ func (msgs Messages) LoadingApps() string {
 	return Catalog.Format(msgs.locale, "loadingApps", nil)
 }
 
+// FilesIndexing says "正在建立文件索引…"
+// in the language the app shows.
+//
+// 文件索引尚未加载完成时的提示。
+func FilesIndexing() string {
+	return i18n.Say(func(l string) string { return In(l).FilesIndexing() })
+}
+
+// FilesIndexing says "正在建立文件索引…"
+// in the language of msgs.
+//
+// 文件索引尚未加载完成时的提示。
+func (msgs Messages) FilesIndexing() string {
+	return Catalog.Format(msgs.locale, "filesIndexing", nil)
+}
+
+// FilesNeedAdmin says "文件搜索需要管理员权限，请以管理员身份运行"
+// in the language the app shows.
+//
+// 没有管理员权限读取 NTFS MFT 时的提示。
+func FilesNeedAdmin() string {
+	return i18n.Say(func(l string) string { return In(l).FilesNeedAdmin() })
+}
+
+// FilesNeedAdmin says "文件搜索需要管理员权限，请以管理员身份运行"
+// in the language of msgs.
+//
+// 没有管理员权限读取 NTFS MFT 时的提示。
+func (msgs Messages) FilesNeedAdmin() string {
+	return Catalog.Format(msgs.locale, "filesNeedAdmin", nil)
+}
+
+// FilesIndexFailed says "文件索引加载失败"
+// in the language the app shows.
+//
+// 文件索引加载出现其他错误时的提示。
+func FilesIndexFailed() string {
+	return i18n.Say(func(l string) string { return In(l).FilesIndexFailed() })
+}
+
+// FilesIndexFailed says "文件索引加载失败"
+// in the language of msgs.
+//
+// 文件索引加载出现其他错误时的提示。
+func (msgs Messages) FilesIndexFailed() string {
+	return Catalog.Format(msgs.locale, "filesIndexFailed", nil)
+}
+
 // NoResults says "没有结果"
 // in the language the app shows.
 //

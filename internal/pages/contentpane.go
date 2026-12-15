@@ -8,6 +8,7 @@ import (
 
 	"fishlauncher/internal/clipboard"
 	"fishlauncher/internal/design"
+	"fishlauncher/internal/files"
 	"fishlauncher/internal/icons"
 	"fishlauncher/internal/launcher"
 	"fishlauncher/locales"
@@ -21,14 +22,17 @@ import (
 // 它只通过信号与外部通信：query 和 searchMode 决定展示动作项还是搜索结果，
 // actions、results 是两种列表的数据，selected 与 app 共享当前选中项。
 type ContentPane struct {
-	query            *ui.Signal[string]
-	searchMode       *ui.Signal[launcher.SearchMode]
-	searchEngine     *ui.Signal[string]
-	engines          *ui.Signal[[]launcher.SearchEngine]
-	actions          *ui.Signal[[]launcher.ContentItem]
-	results          *ui.Signal[[]launcher.ContentItem]
-	selected         *ui.Signal[launcher.ItemId]
-	loading          *ui.Signal[bool]
+	query        *ui.Signal[string]
+	searchMode   *ui.Signal[launcher.SearchMode]
+	searchEngine *ui.Signal[string]
+	engines      *ui.Signal[[]launcher.SearchEngine]
+	actions      *ui.Signal[[]launcher.ContentItem]
+	results      *ui.Signal[[]launcher.ContentItem]
+	selected     *ui.Signal[launcher.ItemId]
+	loading      *ui.Signal[bool]
+	// filesLoading 和 filesError 描述文件索引状态，只影响文件模式的空态。
+	filesLoading     *ui.Signal[bool]
+	filesError       *ui.Signal[string]
 	adding           *ui.Signal[bool]
 	addEngine        *AddEngineForm
 	clipboardEntries *ui.Signal[[]clipboard.Entry]
@@ -44,8 +48,9 @@ type ContentPane struct {
 }
 
 // NewContentPane 连接 app 创建并持有的信号：query、searchMode、searchEngine、
-// engines、actions、results、loading、adding 由 app 写，selected 由键盘
-// 导航写入；activate 和 icon 由 app 提供，addEngine 是添加引擎表单。
+// engines、actions、results、loading、filesLoading、filesError、adding 由 app
+// 写，selected 由键盘导航写入；activate 和 icon 由 app 提供，addEngine 是
+// 添加引擎表单。
 func NewContentPane(
 	query *ui.Signal[string],
 	searchMode *ui.Signal[launcher.SearchMode],
@@ -55,6 +60,8 @@ func NewContentPane(
 	results *ui.Signal[[]launcher.ContentItem],
 	selected *ui.Signal[launcher.ItemId],
 	loading *ui.Signal[bool],
+	filesLoading *ui.Signal[bool],
+	filesError *ui.Signal[string],
 	adding *ui.Signal[bool],
 	addEngine *AddEngineForm,
 	clipboardEntries *ui.Signal[[]clipboard.Entry],
@@ -71,6 +78,8 @@ func NewContentPane(
 		results:          results,
 		selected:         selected,
 		loading:          loading,
+		filesLoading:     filesLoading,
+		filesError:       filesError,
 		adding:           adding,
 		addEngine:        addEngine,
 		clipboardEntries: clipboardEntries,
@@ -226,6 +235,22 @@ func (contentPane *ContentPane) loadingApps() bool {
 		len(contentPane.results.Get()) == 0
 }
 
+// loadingFiles 报告文件索引是否仍在构建，此时文件模式显示索引提示。
+func (contentPane *ContentPane) loadingFiles() bool {
+	return contentPane.searchMode.Get() == launcher.ModeFiles &&
+		contentPane.filesLoading != nil &&
+		contentPane.filesLoading.Get() &&
+		len(contentPane.results.Get()) == 0
+}
+
+// fileError 返回文件索引的错误码；非文件模式或没有错误时为空。
+func (contentPane *ContentPane) fileError() string {
+	if contentPane.searchMode.Get() != launcher.ModeFiles || contentPane.filesError == nil {
+		return ""
+	}
+	return contentPane.filesError.Get()
+}
+
 // webTyping 报告网页模式正在输入关键词。此时按 Enter 直接搜索，内容区
 // 显示按 Enter 搜索的提示。
 func (contentPane *ContentPane) webTyping() bool {
@@ -245,6 +270,9 @@ func (contentPane *ContentPane) emptyIcon() (ui.ImageSource, style.Color) {
 	if contentPane.loadingApps() {
 		return icons.Apps, style.Color{}
 	}
+	if contentPane.loadingFiles() || contentPane.fileError() != "" {
+		return icons.Files, style.Color{}
+	}
 	if contentPane.webTyping() {
 		engine := launcher.FindSearchEngine(contentPane.engines.Get(), contentPane.searchEngine.Get())
 		return engine.Icon, engine.IconColor
@@ -260,6 +288,12 @@ func (contentPane *ContentPane) emptyText() string {
 	switch {
 	case contentPane.loadingApps():
 		return locales.LoadingApps()
+	case contentPane.loadingFiles():
+		return locales.FilesIndexing()
+	case contentPane.fileError() == files.ErrorAccessDenied:
+		return locales.FilesNeedAdmin()
+	case contentPane.fileError() != "":
+		return locales.FilesIndexFailed()
 	case contentPane.webTyping():
 		engine := launcher.FindSearchEngine(contentPane.engines.Get(), contentPane.searchEngine.Get())
 		return locales.WebSearchHint(engine.Name)

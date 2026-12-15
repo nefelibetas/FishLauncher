@@ -1,0 +1,13 @@
+[package]
+name = "ntfs"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+ntfs_rs = { package = "ntfs", git = "https://github.com/nefelibetas/ntfs-rs", tag = "v1.0.0" }
+ntfs-core = { git = "https://github.com/nefelibetas/ntfs-rs", tag = "v1.0.0" }
+ntfs-win32 = { git = "https://github.com/nefelibetas/ntfs-rs", tag = "v1.0.0" }

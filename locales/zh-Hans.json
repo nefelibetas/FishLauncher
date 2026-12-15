@@ -64,6 +64,18 @@
 	"@loadingApps": {
 		"description": "应用列表正在加载时的提示。"
 	},
+	"filesIndexing": "正在建立文件索引…",
+	"@filesIndexing": {
+		"description": "文件索引尚未加载完成时的提示。"
+	},
+	"filesNeedAdmin": "文件搜索需要管理员权限，请以管理员身份运行",
+	"@filesNeedAdmin": {
+		"description": "没有管理员权限读取 NTFS MFT 时的提示。"
+	},
+	"filesIndexFailed": "文件索引加载失败",
+	"@filesIndexFailed": {
+		"description": "文件索引加载出现其他错误时的提示。"
+	},
 	"noResults": "没有结果",
 	"@noResults": {
 		"description": "搜索没有匹配项时的提示。"
