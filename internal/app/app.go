@@ -423,7 +423,12 @@ func (launcher *FishLauncher) clearQuery() {
 }
 
 // resetToRoot 在执行条目或网页搜索后清空查询、回到默认模式并隐藏面板。
+//
+// 面板隐藏期间不会绘制新帧，清空输入和退回默认模式的变化如果带过渡，
+// 会留到下次唤起才播放。这里先禁用动画，让这些变化直接落到根状态，
+// 下次打开就是干净的空查询页面。
 func (l *FishLauncher) resetToRoot() {
+	ui.Current().DisableAnimations()
 	l.clearQuery()
 	l.SearchMode.Set(launcher.DefaultMode)
 	l.hide()
