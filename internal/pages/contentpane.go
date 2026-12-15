@@ -39,6 +39,9 @@ type ContentPane struct {
 	addEngine        *AddEngineForm
 	clipboardEntries *ui.Signal[[]clipboard.Entry]
 	preview          *clipboardPreview
+	// deleteOpen 控制删除剪贴板条目的确认对话框；pendingDelete 保存待删除项。
+	deleteOpen    *ui.Signal[bool]
+	pendingDelete launcher.ContentItem
 	// activate 在点击行或按 Enter 时调用；app 在这里启动应用。
 	activate func(launcher.ContentItem)
 	// contextAction 在右键菜单项被选择时调用，由 app 执行对应操作。
@@ -95,6 +98,7 @@ func NewContentPane(
 		addEngine:        addEngine,
 		clipboardEntries: clipboardEntries,
 		preview:          newClipboardPreview(clipboardEntries, selected),
+		deleteOpen:       ui.NewSignal(false),
 		activate:         activate,
 		contextAction:    contextAction,
 		icon:             icon,
@@ -154,6 +158,7 @@ func (contentPane *ContentPane) View() ui.Element {
 			}
 		},
 	)
+	contentPane.deleteConfirmDialog()
 	return ui.Column().Style(design.Content).Children(func() {
 		ui.Show(contentPane.isClipboardMode, func() {
 			contentPane.clipboardView()

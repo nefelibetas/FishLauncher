@@ -164,7 +164,6 @@ func (l *FishLauncher) deleteClipboardItem(item launcher.ContentItem) {
 	if l.Clipboard.Delete(id) {
 		l.ClipboardEntries.Set(l.Clipboard.Entries())
 	}
-	l.resetToRoot()
 }
 
 // writeClipboardText 把一段纯文本写入系统剪贴板。

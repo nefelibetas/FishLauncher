@@ -642,6 +642,38 @@ func (msgs Messages) ContextDelete() string {
 	return Catalog.Format(msgs.locale, "contextDelete", nil)
 }
 
+// ClipboardDeleteTitle says "删除剪贴板记录？"
+// in the language the app shows.
+//
+// 删除剪贴板历史条目确认对话框的标题。
+func ClipboardDeleteTitle() string {
+	return i18n.Say(func(l string) string { return In(l).ClipboardDeleteTitle() })
+}
+
+// ClipboardDeleteTitle says "删除剪贴板记录？"
+// in the language of msgs.
+//
+// 删除剪贴板历史条目确认对话框的标题。
+func (msgs Messages) ClipboardDeleteTitle() string {
+	return Catalog.Format(msgs.locale, "clipboardDeleteTitle", nil)
+}
+
+// ClipboardDeleteMessage says "删除后无法恢复。"
+// in the language the app shows.
+//
+// 删除剪贴板历史条目确认对话框的说明。
+func ClipboardDeleteMessage() string {
+	return i18n.Say(func(l string) string { return In(l).ClipboardDeleteMessage() })
+}
+
+// ClipboardDeleteMessage says "删除后无法恢复。"
+// in the language of msgs.
+//
+// 删除剪贴板历史条目确认对话框的说明。
+func (msgs Messages) ClipboardDeleteMessage() string {
+	return Catalog.Format(msgs.locale, "clipboardDeleteMessage", nil)
+}
+
 // ContextOpenWith says "打开方式"
 // in the language the app shows.
 //

@@ -77,7 +77,36 @@ func (contentPane *ContentPane) appContextMenu(menu *ui.Menu, item launcher.Cont
 func (contentPane *ContentPane) clipboardContextMenu(menu *ui.Menu, item launcher.ContentItem) {
 	contentPane.styleContextMenu(menu)
 	contentPane.addContextMenuItem(menu, locales.ContextCopy(), icons.CopyMenu, design.Accent, launcher.ContextCopy, item)
-	contentPane.addContextMenuItem(menu, locales.ContextDelete(), icons.TrashMenu, design.Danger, launcher.ContextDelete, item).Danger()
+	deleteItem := contentPane.addContextMenuItem(menu, locales.ContextDelete(), icons.TrashMenu, design.Danger, launcher.ContextDelete, item).Danger()
+	// 剪贴板删除先弹确认框，不直接执行，也不关闭面板。
+	deleteItem.OnClick(func() {
+		contentPane.pendingDelete = item
+		if contentPane.deleteOpen != nil {
+			contentPane.deleteOpen.Set(true)
+		}
+	})
+}
+
+// deleteConfirmDialog 是剪贴板条目的删除确认模态框。
+func (contentPane *ContentPane) deleteConfirmDialog() {
+	if contentPane.deleteOpen == nil {
+		return
+	}
+	ui.AlertDialog(
+		contentPane.deleteOpen,
+		locales.ClipboardDeleteTitle(),
+		locales.ClipboardDeleteMessage(),
+		ui.AlertButton{Label: locales.Cancel()},
+		ui.AlertButton{
+			Label:       locales.ContextDelete(),
+			Destructive: true,
+			OnClick: func() {
+				if contentPane.contextAction != nil {
+					contentPane.contextAction(launcher.ContextDelete, contentPane.pendingDelete)
+				}
+			},
+		},
+	)
 }
 
 // fileContextMenu 是文件搜索结果的右键菜单。

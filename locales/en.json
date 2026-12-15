@@ -39,6 +39,8 @@
 	"contextPinHome": "Pin to home",
 	"contextCopy": "Copy",
 	"contextDelete": "Delete",
+	"clipboardDeleteTitle": "Delete clipboard item?",
+	"clipboardDeleteMessage": "This cannot be undone.",
 	"contextOpenWith": "Open with",
 	"contextOpenInFolder": "Open in folder",
 	"contextProperties": "Properties",

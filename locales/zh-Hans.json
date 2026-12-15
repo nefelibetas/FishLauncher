@@ -144,6 +144,14 @@
 	"@contextDelete": {
 		"description": "右键菜单：删除剪贴板历史条目。"
 	},
+	"clipboardDeleteTitle": "删除剪贴板记录？",
+	"@clipboardDeleteTitle": {
+		"description": "删除剪贴板历史条目确认对话框的标题。"
+	},
+	"clipboardDeleteMessage": "删除后无法恢复。",
+	"@clipboardDeleteMessage": {
+		"description": "删除剪贴板历史条目确认对话框的说明。"
+	},
 	"contextOpenWith": "打开方式",
 	"@contextOpenWith": {
 		"description": "右键菜单：用其他程序打开文件。"
