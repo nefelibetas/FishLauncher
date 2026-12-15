@@ -21,6 +21,14 @@ func (f fakeScanner) Volumes() ([]ntfs.Volume, error) {
 	return f.volumes, nil
 }
 
+func (f fakeScanner) Journal(string) (ntfs.Journal, error) {
+	return ntfs.Journal{JournalID: 1, FirstUSN: 0, NextUSN: 100}, nil
+}
+
+func (f fakeScanner) Changes(context.Context, string, int64) (ntfs.UsnBatch, error) {
+	return ntfs.UsnBatch{}, nil
+}
+
 func (f fakeScanner) Scan(context.Context, string) iter.Seq2[[]ntfs.Entry, error] {
 	return func(yield func([]ntfs.Entry, error) bool) {
 		if f.err != nil {
@@ -97,6 +105,56 @@ func TestCatalogSearchPagination(t *testing.T) {
 	results, hasMore = catalog.SearchLimit("report", 5)
 	if len(results) != 5 || hasMore {
 		t.Fatalf("full page = %d results, hasMore=%v", len(results), hasMore)
+	}
+}
+
+func TestUSNChanges(t *testing.T) {
+	state := &volumeState{
+		id:   "C:",
+		root: `C:\`,
+		base: Build(FilterExcluded([]RawEntry{
+			{Name: "Users", Parent: RootRecord, Record: 10, Flags: FlagDirectory},
+			{Name: "Alice", Parent: 10, Record: 20, Flags: FlagDirectory},
+			{Name: "report.txt", Parent: 20, Record: 30, Size: 10, MTime: 100},
+		})),
+	}
+	catalog := NewCatalog(nil)
+	catalog.volumes = []*volumeState{state}
+
+	state.applyChanges([]ntfs.Change{{
+		USN: 101, Reason: ntfs.ReasonFileCreate, Record: 31, Parent: 20,
+		Name: "new.txt", Size: 5, MTime: 200,
+	}})
+	results := catalog.Search("new")
+	if len(results) != 1 || results[0].Path != `C:\Users\Alice\new.txt` || results[0].Size != 5 {
+		t.Fatalf("created result = %+v", results)
+	}
+
+	state.applyChanges([]ntfs.Change{{
+		USN: 102, Reason: ntfs.ReasonDataExtend, Record: 30, Parent: 20,
+		Name: "report.txt", Size: 20, MTime: 300,
+	}})
+	results = catalog.Search("report")
+	if len(results) != 1 || results[0].Size != 20 || results[0].MTime.Unix() != 300 {
+		t.Fatalf("updated result = %+v", results)
+	}
+
+	state.applyChanges([]ntfs.Change{
+		{USN: 103, Reason: ntfs.ReasonRenameOldName, Record: 30, Parent: 20, Name: "report.txt"},
+		{USN: 104, Reason: ntfs.ReasonRenameNewName, Record: 30, Parent: 20, Name: "renamed.txt", Size: 20, MTime: 300},
+	})
+	if got := catalog.Search("report"); len(got) != 0 {
+		t.Fatalf("old name still found: %+v", got)
+	}
+	if got := catalog.Search("renamed"); len(got) != 1 || got[0].Path != `C:\Users\Alice\renamed.txt` {
+		t.Fatalf("renamed result = %+v", got)
+	}
+
+	state.applyChanges([]ntfs.Change{{
+		USN: 105, Reason: ntfs.ReasonFileDelete, Record: 31, Parent: 20, Name: "new.txt",
+	}})
+	if got := catalog.Search("new"); len(got) != 0 {
+		t.Fatalf("deleted result still found: %+v", got)
 	}
 }
 
