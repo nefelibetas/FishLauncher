@@ -33,6 +33,8 @@ type ContentPane struct {
 	// filesLoading 和 filesError 描述文件索引状态，只影响文件模式的空态。
 	filesLoading     *ui.Signal[bool]
 	filesError       *ui.Signal[string]
+	filesHasMore     *ui.Signal[bool]
+	loadMore         func()
 	adding           *ui.Signal[bool]
 	addEngine        *AddEngineForm
 	clipboardEntries *ui.Signal[[]clipboard.Entry]
@@ -45,6 +47,8 @@ type ContentPane struct {
 	refocus func()
 	// list 是当前列表，用来把选中项滚动到可见位置。
 	list *ui.ListElement[launcher.ContentItem, launcher.ItemId]
+	// loadingMore 防止同一个结果列表重复请求下一页。
+	loadingMore bool
 }
 
 // NewContentPane 连接 app 创建并持有的信号：query、searchMode、searchEngine、
@@ -62,6 +66,8 @@ func NewContentPane(
 	loading *ui.Signal[bool],
 	filesLoading *ui.Signal[bool],
 	filesError *ui.Signal[string],
+	filesHasMore *ui.Signal[bool],
+	loadMore func(),
 	adding *ui.Signal[bool],
 	addEngine *AddEngineForm,
 	clipboardEntries *ui.Signal[[]clipboard.Entry],
@@ -80,6 +86,8 @@ func NewContentPane(
 		loading:          loading,
 		filesLoading:     filesLoading,
 		filesError:       filesError,
+		filesHasMore:     filesHasMore,
+		loadMore:         loadMore,
 		adding:           adding,
 		addEngine:        addEngine,
 		clipboardEntries: clipboardEntries,
@@ -97,6 +105,22 @@ func NewContentPane(
 func (contentPane *ContentPane) View() ui.Element {
 	ui.Shortcut(0, ui.KeyDown, func() { contentPane.moveSelection(1) })
 	ui.Shortcut(0, ui.KeyUp, func() { contentPane.moveSelection(-1) })
+	// 查询、模式或结果页变化后解除加载锁，允许下一次接近底部时继续加载。
+	type pageState struct {
+		query string
+		mode  launcher.SearchMode
+		count int
+	}
+	ui.Watch(
+		func() pageState {
+			return pageState{
+				query: contentPane.query.Get(),
+				mode:  contentPane.searchMode.Get(),
+				count: len(contentPane.results.Get()),
+			}
+		},
+		func(_, _ pageState) { contentPane.loadingMore = false },
+	)
 	// 列表变化后选中项可能已经不存在：落到第一项，空列表则清空，保证
 	// selected 始终指向当前可见的条目。
 	ui.Watch(
@@ -140,6 +164,7 @@ func (contentPane *ContentPane) View() ui.Element {
 				}, func() {
 					contentPane.list = contentPane.newList(contentPane.rowContent)
 					contentPane.watchScrollSelected()
+					contentPane.watchLoadMore()
 				})
 			})
 		})
@@ -176,6 +201,39 @@ func (contentPane *ContentPane) newList(row func(launcher.ContentItem, ui.ListRo
 	// 内容超出时一直显示滚动条，方便看出当前浏览位置。
 	contentPane.list.KeepScrollbars(true)
 	return contentPane.list
+}
+
+// watchLoadMore 在虚拟列表滚到末尾且还有更多文件结果时加载下一页。
+func (contentPane *ContentPane) watchLoadMore() {
+	if contentPane.list == nil || contentPane.loadMore == nil || contentPane.filesHasMore == nil {
+		return
+	}
+	ui.Watch(
+		func() bool {
+			if contentPane.list == nil || !contentPane.filesHasMore.Get() {
+				return false
+			}
+			return contentPane.list.AtEnd()
+		},
+		func(atEnd, _ bool) {
+			if atEnd {
+				contentPane.requestLoadMore()
+			}
+		},
+	)
+}
+
+// requestLoadMore 在当前列表仍允许加载下一页时请求一次，避免滚动和
+// 行挂载同时触发多页。
+func (contentPane *ContentPane) requestLoadMore() {
+	if contentPane.loadingMore || contentPane.loadMore == nil || contentPane.filesHasMore == nil {
+		return
+	}
+	if !contentPane.filesHasMore.Peek() {
+		return
+	}
+	contentPane.loadingMore = true
+	contentPane.loadMore()
 }
 
 // watchScrollSelected 在选中项变化时把它滚进视野；默认只在看不见时滚动，
@@ -341,6 +399,11 @@ func (contentPane *ContentPane) moveSelection(delta int) {
 		next = len(items) - 1
 	}
 	contentPane.selected.Set(items[next].Id)
+	// 键盘接近列表末尾时提前加载下一页，不等真正滚到最后一行。
+	if contentPane.filesHasMore != nil && contentPane.filesHasMore.Peek() &&
+		contentPane.loadMore != nil && next >= len(items)-50 {
+		contentPane.requestLoadMore()
+	}
 }
 
 // rowContent 是一行：左侧图标，中间名称与路径，右侧更新时间与大小。
@@ -349,6 +412,13 @@ func (contentPane *ContentPane) moveSelection(delta int) {
 func (contentPane *ContentPane) rowContent(contentItem launcher.ContentItem, row ui.ListRow) {
 	// 单击与 Enter/双击走同一个激活入口。
 	row.Element().OnClick(func() { contentPane.activateItem(contentItem) })
+	// 最后 50 条进入可见区域时提前请求下一页；Post 避免在构建行时改信号。
+	if contentPane.filesHasMore != nil && contentPane.filesHasMore.Peek() {
+		items := contentPane.visibleItems()
+		if len(items) > 50 && row.Index() >= len(items)-50 {
+			ui.Current().Post(contentPane.requestLoadMore)
+		}
+	}
 	contentPane.rowIcon(contentItem)
 	ui.Column().Style(design.RowBody).Children(func() {
 		ui.Text(contentItem.Name).Style(design.RowTitle)

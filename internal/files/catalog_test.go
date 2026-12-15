@@ -3,6 +3,7 @@ package files
 import (
 	"context"
 	"errors"
+	"fmt"
 	"iter"
 	"testing"
 	"time"
@@ -65,6 +66,37 @@ func TestCatalogSearchAndExclusion(t *testing.T) {
 	}
 	if got := catalog.Search(""); got != nil {
 		t.Fatalf("empty query = %+v", got)
+	}
+}
+
+func TestCatalogSearchPagination(t *testing.T) {
+	catalog := NewCatalog(nil)
+	batch := make([]ntfs.Entry, 5)
+	for i := range batch {
+		batch[i] = ntfs.Entry{
+			Name:   fmt.Sprintf("report%d.txt", i),
+			Parent: RootRecord,
+			Record: uint32(i + 10),
+			Size:   uint32(i),
+			MTime:  100,
+		}
+	}
+	catalog.scanner = fakeScanner{
+		volumes: []ntfs.Volume{{ID: "C:", MountPoint: `C:\`}},
+		batches: [][]ntfs.Entry{batch},
+	}
+	built, err := catalog.scanAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog.volumes = built
+	results, hasMore := catalog.SearchLimit("report", 2)
+	if len(results) != 2 || !hasMore {
+		t.Fatalf("first page = %d results, hasMore=%v", len(results), hasMore)
+	}
+	results, hasMore = catalog.SearchLimit("report", 5)
+	if len(results) != 5 || hasMore {
+		t.Fatalf("full page = %d results, hasMore=%v", len(results), hasMore)
 	}
 }
 

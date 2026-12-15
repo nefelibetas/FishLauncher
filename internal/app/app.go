@@ -56,6 +56,10 @@ type FishLauncher struct {
 	Apps *apps.Catalog
 	// 文件索引：全盘 NTFS 文件名与元数据
 	Files *files.Catalog
+	// fileLimit 是当前文件搜索加载到第几条，每次增加 files.PageSize。
+	fileLimit *ui.Signal[int]
+	// fileHasMore 表示文件搜索结果还有下一页。
+	fileHasMore *ui.Signal[bool]
 	// 当前显示器缩放，用于计算图标像素尺寸
 	iconScale float64
 	// 网页搜索使用的搜索引擎 Id
@@ -99,6 +103,8 @@ func NewLauncher() *FishLauncher {
 	engines = append(engines, loadCustomEngines()...)
 	engineSignal := ui.NewSignalFunc(engines, launcher.SearchEnginesEqual)
 	adding := ui.NewSignal(false)
+	fileLimit := ui.NewSignal(files.PageSize)
+	fileHasMore := ui.NewSignal(false)
 	clipboardHistory := clipboard.NewHistory()
 	clipboardEntries := ui.NewSignalFunc([]clipboard.Entry(nil), clipboardEntriesEqual)
 	launcher := &FishLauncher{
@@ -110,6 +116,8 @@ func NewLauncher() *FishLauncher {
 		SearchEngine:     searchEngine,
 		Engines:          engineSignal,
 		AddingEngine:     adding,
+		fileLimit:        fileLimit,
+		fileHasMore:      fileHasMore,
 		Clipboard:        clipboardHistory,
 		ClipboardEntries: clipboardEntries,
 		clipboardQueue:   make(chan clipboardCapture, 64),
@@ -124,7 +132,9 @@ func NewLauncher() *FishLauncher {
 	launcher.addEngineForm = pages.NewAddEngineForm(launcher.addSearchEngine, launcher.cancelAddEngine)
 	launcher.contentPane = pages.NewContentPane(
 		query, searchMode, searchEngine, engineSignal, actions, results, selected,
-		launcher.Apps.Loading, launcher.Files.Loading, launcher.Files.Error, adding, launcher.addEngineForm,
+		launcher.Apps.Loading, launcher.Files.Loading, launcher.Files.Error,
+		fileHasMore, launcher.loadMoreFiles,
+		adding, launcher.addEngineForm,
 		clipboardEntries,
 		launcher.activateItem, launcher.Apps.Icon,
 		func() {
@@ -175,6 +185,7 @@ func (l *FishLauncher) watchResults() {
 		mode           launcher.SearchMode
 		version        int
 		filesVersion   int
+		filesLimit     int
 		clipboardCount int
 	}
 	ui.Watch(
@@ -184,19 +195,33 @@ func (l *FishLauncher) watchResults() {
 				mode:           l.SearchMode.Get(),
 				version:        l.Apps.Version.Get(),
 				filesVersion:   l.Files.Version.Get(),
+				filesLimit:     l.fileLimit.Get(),
 				clipboardCount: len(l.ClipboardEntries.Get()),
 			}
 		},
-		func(s state, _ state) {
+		func(s state, prev state) {
+			// 查询或模式改变后回到第一页；同一查询继续用已加载的 limit。
+			if s.mode == launcher.ModeFiles &&
+				(s.query != prev.query || s.mode != prev.mode) &&
+				s.filesLimit != files.PageSize {
+				l.fileLimit.Set(files.PageSize)
+				return
+			}
 			var items []launcher.ContentItem
 			switch s.mode {
 			case launcher.ModeApps:
 				items = l.Apps.Search(s.query, s.mode)
 			case launcher.ModeFiles:
-				items = fileContentItems(l.Files.Search(s.query))
+				limit := max(s.filesLimit, files.PageSize)
+				results, hasMore := l.Files.SearchLimit(s.query, limit)
+				items = fileContentItems(results)
+				l.fileHasMore.Set(hasMore)
 			case launcher.ModeClipboard:
 				entries := clipboard.Filter(l.ClipboardEntries.Peek(), s.query)
 				items = clipboardContentItems(entries)
+			}
+			if s.mode != launcher.ModeFiles {
+				l.fileHasMore.Set(false)
 			}
 			l.Results.Set(items)
 		},
@@ -397,6 +422,13 @@ func (launcher *FishLauncher) clearQuery() {
 	}
 }
 
+// resetToRoot 在执行条目或网页搜索后清空查询、回到默认模式并隐藏面板。
+func (l *FishLauncher) resetToRoot() {
+	l.clearQuery()
+	l.SearchMode.Set(launcher.DefaultMode)
+	l.hide()
+}
+
 // Toggle 切换面板的显示状态，供全局快捷键和托盘使用。
 func (launcher *FishLauncher) Toggle() {
 	if launcher.Panel.IsVisible() {
@@ -474,8 +506,7 @@ func (l *FishLauncher) activateSelected() {
 		target := engine.SearchURL(query)
 		// 隐藏前取 UI 上下文，隐藏后仍用它交给系统浏览器打开。
 		context := ui.Current()
-		l.clearQuery()
-		l.hide()
+		l.resetToRoot()
 		context.OpenURL(target)
 		return
 	}
@@ -483,6 +514,14 @@ func (l *FishLauncher) activateSelected() {
 }
 
 // activateItem 启动选中的应用，或执行动作项对应的系统动作。
+// loadMoreFiles 把文件搜索上限增加一页；watchResults 会按新上限重建结果。
+func (l *FishLauncher) loadMoreFiles() {
+	if l.SearchMode.Peek() != launcher.ModeFiles || !l.fileHasMore.Peek() {
+		return
+	}
+	l.fileLimit.Set(l.fileLimit.Peek() + files.PageSize)
+}
+
 func (l *FishLauncher) activateItem(item launcher.ContentItem) {
 	// 点击行会让列表拿到焦点；处理完把焦点还给搜索框，继续输入。
 	defer func() {
@@ -505,8 +544,7 @@ func (l *FishLauncher) activateItem(item launcher.ContentItem) {
 			return
 		}
 		l.lastClipboardWrite = &entry
-		l.clearQuery()
-		l.hide()
+		l.resetToRoot()
 		if err := mygo.Clipboard.Write(entry.Data()); err != nil {
 			log.Print("write clipboard: ", err)
 			l.lastClipboardWrite = nil
@@ -516,18 +554,15 @@ func (l *FishLauncher) activateItem(item launcher.ContentItem) {
 	// 系统动作不是应用，先按 ID 分发；打开前同样先隐藏面板。
 	switch item.Id {
 	case launcher.ActionControlPanel:
-		l.clearQuery()
-		l.hide()
+		l.resetToRoot()
 		openSystemTool("control.exe")
 		return
 	case launcher.ActionTaskManager:
-		l.clearQuery()
-		l.hide()
+		l.resetToRoot()
 		openSystemTool("taskmgr.exe")
 		return
 	case launcher.ActionSettings:
-		l.clearQuery()
-		l.hide()
+		l.resetToRoot()
 		openSystemSettings("ms-settings:")
 		return
 	}
@@ -536,8 +571,7 @@ func (l *FishLauncher) activateItem(item launcher.ContentItem) {
 		if path == "" {
 			path = strings.TrimPrefix(string(item.Id), "file:")
 		}
-		l.clearQuery()
-		l.hide()
+		l.resetToRoot()
 		if err := mygo.Shell.OpenPath(path); err != nil {
 			log.Print("open file: ", err)
 		}
@@ -547,9 +581,8 @@ func (l *FishLauncher) activateItem(item launcher.ContentItem) {
 	if !ok {
 		return
 	}
-	// 先清空查询再隐藏面板，把键盘焦点还给原来的应用，再启动。
-	l.clearQuery()
-	l.hide()
+	// 先回到根页面再隐藏面板，把键盘焦点还给原来的应用，再启动。
+	l.resetToRoot()
 	if err := mygo.Shell.LaunchApp(app); err != nil {
 		log.Print("launch app: ", err)
 	}

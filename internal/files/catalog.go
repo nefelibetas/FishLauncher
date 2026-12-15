@@ -14,8 +14,10 @@ import (
 )
 
 const (
-	// MaxResults 限制一次文件搜索返回的条目数，避免宽泛查询产生百万行界面。
-	MaxResults = 300
+	// PageSize 是文件搜索每次加载的条目数。
+	PageSize = 300
+	// MaxResults 保留为第一次搜索的默认上限。
+	MaxResults = PageSize
 	// ErrorAccessDenied 表示读取 MFT 需要管理员权限。
 	ErrorAccessDenied = "access_denied"
 	// ErrorFailed 表示卷枚举或扫描失败。
@@ -153,17 +155,30 @@ func scanVolume(source scanner, volumeID string) ([]RawEntry, error) {
 
 // Search 按文件名前缀优先、包含其次的顺序返回最多 MaxResults 条结果。
 func (catalog *Catalog) Search(query string) []Result {
+	results, _ := catalog.SearchLimit(query, MaxResults)
+	return results
+}
+
+// SearchLimit 返回最多 limit 条结果，并报告是否还有更多匹配。
+// 每次调用都按当前 limit 重新扫描；页面通过提高 limit 追加。
+func (catalog *Catalog) SearchLimit(query string, limit int) ([]Result, bool) {
 	query = strings.TrimSpace(query)
-	if query == "" || len(catalog.volumes) == 0 {
-		return nil
+	if query == "" || len(catalog.volumes) == 0 || limit <= 0 {
+		return nil, false
 	}
-	results := make([]Result, 0, min(MaxResults, 64))
-	for _, volume := range catalog.volumes {
-		remaining := MaxResults - len(results)
+	results := make([]Result, 0, min(limit, 64))
+	hasMore := false
+	for volumeIndex, volume := range catalog.volumes {
+		remaining := limit - len(results)
 		if remaining <= 0 {
 			break
 		}
-		refs := volume.index.SearchLimit(query, remaining)
+		// 多取一条用于判断当前卷是否还有更多结果。
+		refs := volume.index.SearchLimit(query, remaining+1)
+		if len(refs) > remaining {
+			hasMore = true
+			refs = refs[:remaining]
+		}
 		for _, ref := range refs {
 			entry, ok := volume.index.EntryAt(ref)
 			if !ok {
@@ -195,10 +210,18 @@ func (catalog *Catalog) Search(query string) []Result {
 				Ref:    ref,
 				Volume: volume.id,
 			})
-			if len(results) >= MaxResults {
-				break
+		}
+		if len(results) >= limit {
+			if !hasMore {
+				for _, rest := range catalog.volumes[volumeIndex+1:] {
+					if len(rest.index.SearchLimit(query, 1)) > 0 {
+						hasMore = true
+						break
+					}
+				}
 			}
+			break
 		}
 	}
-	return results
+	return results, hasMore
 }

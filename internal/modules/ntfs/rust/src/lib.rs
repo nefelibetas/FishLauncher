@@ -4,7 +4,7 @@ mod mygo;
 
 use mygo::*;
 use ntfs_core::{
-    FileName, MftRecord, Namespace, ATTRIBUTE_FILE_NAME,
+    AttributeData, FileName, MftRecord, Namespace, ATTRIBUTE_DATA, ATTRIBUTE_FILE_NAME,
 };
 use ntfs_rs::NtfsVolume;
 use ntfs_win32::{Error as Win32Error, RawVolume, Volume as NtfsVolumeInfo};
@@ -198,11 +198,18 @@ fn parse_entry(index: u64, bytes: &[u8]) -> Option<Entry> {
     if name.name.is_empty() {
         return None;
     }
+    let size = if header.is_directory() {
+        0
+    } else {
+        unnamed_data_size(&record)
+            .unwrap_or(u64::from(name.size))
+            .min(u64::from(u32::MAX)) as u32
+    };
     Some(Entry {
         name: name.name,
         parent: name.parent,
         record: record_number,
-        size: name.size,
+        size,
         m_time: name.mtime,
         flags: if header.is_directory() {
             ntfs_flags::FLAG_DIRECTORY
@@ -210,6 +217,31 @@ fn parse_entry(index: u64, bytes: &[u8]) -> Option<Entry> {
             0
         },
     })
+}
+
+// `$FILE_NAME` 里的 real_size 不总是与数据流同步；优先读取无名
+// `$DATA` 属性的实际大小。
+fn unnamed_data_size(record: &MftRecord<'_>) -> Option<u64> {
+    let mut size: Option<u64> = None;
+    for attribute in record.attributes() {
+        let Ok(attribute) = attribute else {
+            break;
+        };
+        if attribute.header().type_code != ATTRIBUTE_DATA || !attribute.is_unnamed() {
+            continue;
+        }
+        let candidate = match attribute.header().data {
+            AttributeData::Resident { value_length, .. } => u64::from(value_length),
+            AttributeData::NonResident {
+                lowest_vcn: 0,
+                data_size,
+                ..
+            } => data_size,
+            _ => continue,
+        };
+        size = Some(size.map_or(candidate, |current| current.max(candidate)));
+    }
+    size
 }
 
 fn candidate_from(file_name: &FileName<'_>) -> Option<NameCandidate> {
