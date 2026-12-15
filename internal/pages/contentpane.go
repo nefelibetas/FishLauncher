@@ -41,6 +41,8 @@ type ContentPane struct {
 	preview          *clipboardPreview
 	// activate 在点击行或按 Enter 时调用；app 在这里启动应用。
 	activate func(launcher.ContentItem)
+	// contextAction 在右键菜单项被选择时调用，由 app 执行对应操作。
+	contextAction func(launcher.ContextAction, launcher.ContentItem)
 	// icon 在行第一次出现时创建并返回该键的图标信号，同时开始加载。
 	icon func(string) *ui.Signal[ui.ImageSource]
 	// refocus 在鼠标点选剪贴板历史行后把焦点交还搜索框。
@@ -53,8 +55,8 @@ type ContentPane struct {
 
 // NewContentPane 连接 app 创建并持有的信号：query、searchMode、searchEngine、
 // engines、actions、results、loading、filesLoading、filesError、adding 由 app
-// 写，selected 由键盘导航写入；activate 和 icon 由 app 提供，addEngine 是
-// 添加引擎表单。
+// 写，selected 由键盘导航写入；activate、contextAction 和 icon 由 app 提供，
+// addEngine 是添加引擎表单。
 func NewContentPane(
 	query *ui.Signal[string],
 	searchMode *ui.Signal[launcher.SearchMode],
@@ -72,6 +74,7 @@ func NewContentPane(
 	addEngine *AddEngineForm,
 	clipboardEntries *ui.Signal[[]clipboard.Entry],
 	activate func(launcher.ContentItem),
+	contextAction func(launcher.ContextAction, launcher.ContentItem),
 	icon func(string) *ui.Signal[ui.ImageSource],
 	refocus func(),
 ) *ContentPane {
@@ -93,6 +96,7 @@ func NewContentPane(
 		clipboardEntries: clipboardEntries,
 		preview:          newClipboardPreview(clipboardEntries, selected),
 		activate:         activate,
+		contextAction:    contextAction,
 		icon:             icon,
 		refocus:          refocus,
 	}
@@ -412,6 +416,7 @@ func (contentPane *ContentPane) moveSelection(delta int) {
 func (contentPane *ContentPane) rowContent(contentItem launcher.ContentItem, row ui.ListRow) {
 	// 单击与 Enter/双击走同一个激活入口。
 	row.Element().OnClick(func() { contentPane.activateItem(contentItem) })
+	contentPane.attachContextMenu(contentItem, row)
 	contentPane.rowIcon(contentItem)
 	ui.Column().Style(design.RowBody).Children(func() {
 		ui.Text(contentItem.Name).Style(design.RowTitle)

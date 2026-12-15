@@ -116,6 +116,46 @@
 	"@windowsSettings": {
 		"description": "ContentPane 的系统动作：打开 Windows 设置。"
 	},
+	"contextRun": "运行",
+	"@contextRun": {
+		"description": "右键菜单：运行选中的应用或打开选中的文件。"
+	},
+	"contextRunAsAdmin": "以管理员身份运行",
+	"@contextRunAsAdmin": {
+		"description": "右键菜单：以管理员身份运行应用。"
+	},
+	"contextCopyPath": "复制路径",
+	"@contextCopyPath": {
+		"description": "右键菜单：复制条目的真实路径。"
+	},
+	"contextOpenLocation": "打开文件位置",
+	"@contextOpenLocation": {
+		"description": "右键菜单：打开条目所在的父级目录。"
+	},
+	"contextPinHome": "固定到主页",
+	"@contextPinHome": {
+		"description": "右键菜单：把应用固定到主页。"
+	},
+	"contextCopy": "复制",
+	"@contextCopy": {
+		"description": "右键菜单：把剪贴板历史条目复制回系统剪贴板。"
+	},
+	"contextDelete": "删除",
+	"@contextDelete": {
+		"description": "右键菜单：删除剪贴板历史条目。"
+	},
+	"contextOpenWith": "打开方式",
+	"@contextOpenWith": {
+		"description": "右键菜单：用其他程序打开文件。"
+	},
+	"contextOpenInFolder": "在文件夹中打开",
+	"@contextOpenInFolder": {
+		"description": "右键菜单：打开文件所属的文件夹。"
+	},
+	"contextProperties": "属性",
+	"@contextProperties": {
+		"description": "右键菜单：打开文件或应用的属性窗口。"
+	},
 	"clipboardEmpty": "暂无剪贴板历史",
 	"@clipboardEmpty": {
 		"description": "剪贴板模式没有历史记录时的空态提示。"

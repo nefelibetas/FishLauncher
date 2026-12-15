@@ -167,6 +167,30 @@ var (
 		style.MinHeight(SpaceMD),
 	)
 
+	// ContextMenu 是右键菜单面板：独立的实色表面，带边框、圆角和短动效。
+	ContextMenu = style.Of(
+		style.Background(MenuSurface),
+		style.BorderWidth(1),
+		style.BorderColor(Border),
+		style.Radius(RadiusMedium),
+		style.Padding(SpaceXS),
+		style.MinWidth(184),
+		MotionMenu,
+		MenuEnter,
+		MenuExit,
+	)
+	// ContextMenuItem 是右键菜单的一行；图标与间距由菜单组件负责，
+	// 这里只统一行高、圆角与悬停/聚焦反馈。
+	ContextMenuItem = style.Of(
+		style.Padding(6, SpaceSM),
+		style.Radius(RadiusSmall),
+		style.FontSize(FontBody),
+	)
+	// ContextMenuSeparator 是菜单分组之间的分隔线。
+	ContextMenuSeparator = style.Of(
+		style.Margin(SpaceXS, 0),
+	)
+
 	// Content 是内容区：占满搜索栏下方剩余的高度，列表自己滚动。
 	Content = style.Of(
 		style.Width(style.Fill),

@@ -8,6 +8,7 @@ import (
 	"embed"
 	"fmt"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -54,6 +55,24 @@ var (
 	Settings = must("settings")
 	// Plus 表示新增。
 	Plus = must("plus")
+
+	// 右键菜单图标：单色模板，由菜单项决定显示颜色。
+	// Play 表示运行或打开。
+	PlayMenu = mustMenu("play")
+	// ShieldMenu 表示以管理员身份运行。
+	ShieldMenu = mustMenu("shield")
+	// CopyMenu 表示复制或复制路径。
+	CopyMenu = mustMenu("copy")
+	// FolderOpenMenu 表示打开文件位置或在文件夹中打开。
+	FolderOpenMenu = mustMenu("folder-open")
+	// PinMenu 表示固定到主页。
+	PinMenu = mustMenu("pin")
+	// TrashMenu 表示删除。
+	TrashMenu = mustMenu("trash-2")
+	// AppWindowMenu 表示打开方式。
+	AppWindowMenu = mustMenu("app-window")
+	// InfoMenu 表示属性。
+	InfoMenu = mustMenu("info")
 )
 
 // must 读取并解析嵌入的图标；图标文件缺失或无法解析属于编程错误，直接 panic。
@@ -63,4 +82,14 @@ func must(name string) *ui.SVG {
 		panic(fmt.Errorf("icons: %w", err))
 	}
 	return ui.MustParseSVG(data)
+}
+
+// mustMenu 把嵌入的 SVG 转成菜单图标模板。菜单只保存它一次，多个菜单项
+// 复用同一个指针；模板图标会跟随菜单文字或 IconColor 上色。
+func mustMenu(name string) *mygo.MenuIcon {
+	icon, err := mygo.NewMenuIconSVG(must(name), true)
+	if err != nil {
+		panic(fmt.Errorf("icons: menu %s: %w", name, err))
+	}
+	return icon
 }

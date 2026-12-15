@@ -351,6 +351,19 @@ func (history *History) Entries() []Entry {
 	return entries
 }
 
+// Delete 按 ID 删除历史条目，返回是否找到并删除。
+func (history *History) Delete(id string) bool {
+	history.mu.Lock()
+	defer history.mu.Unlock()
+	for i := range history.entries {
+		if history.entries[i].ID == id {
+			history.entries = append(history.entries[:i], history.entries[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
 // Find 按 ID 查找条目。
 func (history *History) Find(id string) (Entry, bool) {
 	history.mu.RLock()

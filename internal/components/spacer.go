@@ -12,13 +12,13 @@ var (
 		style.Width(style.Fill),
 		style.Height(1),
 		style.NoShrink(true),
-		style.Background(design.Border),
+		style.Background(design.Divider),
 	)
 	verticalSpacerStyle = style.Of(
 		style.Width(1),
 		style.Height(style.Fill),
 		style.NoShrink(true),
-		style.Background(design.Border),
+		style.Background(design.Divider),
 	)
 )
 

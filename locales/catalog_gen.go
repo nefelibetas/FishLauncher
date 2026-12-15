@@ -530,6 +530,166 @@ func (msgs Messages) WindowsSettings() string {
 	return Catalog.Format(msgs.locale, "windowsSettings", nil)
 }
 
+// ContextRun says "运行"
+// in the language the app shows.
+//
+// 右键菜单：运行选中的应用或打开选中的文件。
+func ContextRun() string {
+	return i18n.Say(func(l string) string { return In(l).ContextRun() })
+}
+
+// ContextRun says "运行"
+// in the language of msgs.
+//
+// 右键菜单：运行选中的应用或打开选中的文件。
+func (msgs Messages) ContextRun() string {
+	return Catalog.Format(msgs.locale, "contextRun", nil)
+}
+
+// ContextRunAsAdmin says "以管理员身份运行"
+// in the language the app shows.
+//
+// 右键菜单：以管理员身份运行应用。
+func ContextRunAsAdmin() string {
+	return i18n.Say(func(l string) string { return In(l).ContextRunAsAdmin() })
+}
+
+// ContextRunAsAdmin says "以管理员身份运行"
+// in the language of msgs.
+//
+// 右键菜单：以管理员身份运行应用。
+func (msgs Messages) ContextRunAsAdmin() string {
+	return Catalog.Format(msgs.locale, "contextRunAsAdmin", nil)
+}
+
+// ContextCopyPath says "复制路径"
+// in the language the app shows.
+//
+// 右键菜单：复制条目的真实路径。
+func ContextCopyPath() string {
+	return i18n.Say(func(l string) string { return In(l).ContextCopyPath() })
+}
+
+// ContextCopyPath says "复制路径"
+// in the language of msgs.
+//
+// 右键菜单：复制条目的真实路径。
+func (msgs Messages) ContextCopyPath() string {
+	return Catalog.Format(msgs.locale, "contextCopyPath", nil)
+}
+
+// ContextOpenLocation says "打开文件位置"
+// in the language the app shows.
+//
+// 右键菜单：打开条目所在的父级目录。
+func ContextOpenLocation() string {
+	return i18n.Say(func(l string) string { return In(l).ContextOpenLocation() })
+}
+
+// ContextOpenLocation says "打开文件位置"
+// in the language of msgs.
+//
+// 右键菜单：打开条目所在的父级目录。
+func (msgs Messages) ContextOpenLocation() string {
+	return Catalog.Format(msgs.locale, "contextOpenLocation", nil)
+}
+
+// ContextPinHome says "固定到主页"
+// in the language the app shows.
+//
+// 右键菜单：把应用固定到主页。
+func ContextPinHome() string {
+	return i18n.Say(func(l string) string { return In(l).ContextPinHome() })
+}
+
+// ContextPinHome says "固定到主页"
+// in the language of msgs.
+//
+// 右键菜单：把应用固定到主页。
+func (msgs Messages) ContextPinHome() string {
+	return Catalog.Format(msgs.locale, "contextPinHome", nil)
+}
+
+// ContextCopy says "复制"
+// in the language the app shows.
+//
+// 右键菜单：把剪贴板历史条目复制回系统剪贴板。
+func ContextCopy() string {
+	return i18n.Say(func(l string) string { return In(l).ContextCopy() })
+}
+
+// ContextCopy says "复制"
+// in the language of msgs.
+//
+// 右键菜单：把剪贴板历史条目复制回系统剪贴板。
+func (msgs Messages) ContextCopy() string {
+	return Catalog.Format(msgs.locale, "contextCopy", nil)
+}
+
+// ContextDelete says "删除"
+// in the language the app shows.
+//
+// 右键菜单：删除剪贴板历史条目。
+func ContextDelete() string {
+	return i18n.Say(func(l string) string { return In(l).ContextDelete() })
+}
+
+// ContextDelete says "删除"
+// in the language of msgs.
+//
+// 右键菜单：删除剪贴板历史条目。
+func (msgs Messages) ContextDelete() string {
+	return Catalog.Format(msgs.locale, "contextDelete", nil)
+}
+
+// ContextOpenWith says "打开方式"
+// in the language the app shows.
+//
+// 右键菜单：用其他程序打开文件。
+func ContextOpenWith() string {
+	return i18n.Say(func(l string) string { return In(l).ContextOpenWith() })
+}
+
+// ContextOpenWith says "打开方式"
+// in the language of msgs.
+//
+// 右键菜单：用其他程序打开文件。
+func (msgs Messages) ContextOpenWith() string {
+	return Catalog.Format(msgs.locale, "contextOpenWith", nil)
+}
+
+// ContextOpenInFolder says "在文件夹中打开"
+// in the language the app shows.
+//
+// 右键菜单：打开文件所属的文件夹。
+func ContextOpenInFolder() string {
+	return i18n.Say(func(l string) string { return In(l).ContextOpenInFolder() })
+}
+
+// ContextOpenInFolder says "在文件夹中打开"
+// in the language of msgs.
+//
+// 右键菜单：打开文件所属的文件夹。
+func (msgs Messages) ContextOpenInFolder() string {
+	return Catalog.Format(msgs.locale, "contextOpenInFolder", nil)
+}
+
+// ContextProperties says "属性"
+// in the language the app shows.
+//
+// 右键菜单：打开文件或应用的属性窗口。
+func ContextProperties() string {
+	return i18n.Say(func(l string) string { return In(l).ContextProperties() })
+}
+
+// ContextProperties says "属性"
+// in the language of msgs.
+//
+// 右键菜单：打开文件或应用的属性窗口。
+func (msgs Messages) ContextProperties() string {
+	return Catalog.Format(msgs.locale, "contextProperties", nil)
+}
+
 // ClipboardEmpty says "暂无剪贴板历史"
 // in the language the app shows.
 //

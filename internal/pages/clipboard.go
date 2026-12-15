@@ -59,6 +59,7 @@ func (contentPane *ContentPane) clipboardRowContent(item launcher.ContentItem, r
 			contentPane.refocus()
 		}
 	})
+	contentPane.attachContextMenu(item, row)
 	contentPane.rowIcon(item)
 	ui.Column().Style(design.RowBody).Children(func() {
 		ui.Text(item.Name).Style(design.RowTitle)

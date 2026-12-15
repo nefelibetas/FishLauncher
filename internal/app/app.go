@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"fishlauncher/internal/apps"
+	"fishlauncher/internal/bookmarks"
 	"fishlauncher/internal/clipboard"
 	"fishlauncher/internal/components"
 	"fishlauncher/internal/design"
@@ -56,6 +57,8 @@ type FishLauncher struct {
 	Apps *apps.Catalog
 	// 文件索引：全盘 NTFS 文件名与元数据
 	Files *files.Catalog
+	// Bookmarks 是主页固定的应用书签。
+	Bookmarks *bookmarks.Store
 	// fileLimit 是当前文件搜索加载到第几条，每次增加 files.PageSize。
 	fileLimit *ui.Signal[int]
 	// fileHasMore 表示文件搜索结果还有下一页。
@@ -130,6 +133,7 @@ func NewLauncher() *FishLauncher {
 		func() float64 { return launcher.iconScale },
 	)
 	launcher.Files = files.NewCatalog(func(fn func()) { launcher.Panel.Update(fn) }, filterOptions)
+	launcher.Bookmarks = bookmarks.Open(bookmarksFile())
 	launcher.addEngineForm = pages.NewAddEngineForm(launcher.addSearchEngine, launcher.cancelAddEngine)
 	launcher.contentPane = pages.NewContentPane(
 		query, searchMode, searchEngine, engineSignal, actions, results, selected,
@@ -137,7 +141,7 @@ func NewLauncher() *FishLauncher {
 		fileHasMore, launcher.loadMoreFiles,
 		adding, launcher.addEngineForm,
 		clipboardEntries,
-		launcher.activateItem, launcher.Apps.Icon,
+		launcher.activateItem, launcher.handleContextAction, launcher.Apps.Icon,
 		func() {
 			if launcher.inputPane != nil {
 				launcher.inputPane.Focus()
@@ -484,8 +488,8 @@ func (launcher *FishLauncher) Ready() {
 	// 全局快捷键在应用隐藏时也要生效，所以注册在窗口而不是元素上。
 	mygo.GlobalShortcut.Register(defaultShortcut, launcher.Toggle)
 	// 窗口就绪后语言已经确定，这时才生成动作项；之后随语言切换重建。
-	launcher.Actions.Set(buildActionItems())
-	mygo.App.OnLocaleChanged(func(string) { launcher.Actions.Set(buildActionItems()) })
+	launcher.refreshActionItems()
+	mygo.App.OnLocaleChanged(func(string) { launcher.refreshActionItems() })
 	launcher.setUpTray()
 	// 应用列表启动时读一次，之后由定时器刷新（MyGo 没有安装/卸载事件）。
 	launcher.Apps.Load()
@@ -541,6 +545,26 @@ func (l *FishLauncher) activateItem(item launcher.ContentItem) {
 			l.SearchMode.Set(mode)
 			return
 		}
+	}
+	// 主页书签：地址可能是网址、文件路径或 shell:AppsFolder 项。
+	if strings.HasPrefix(string(item.Id), "bookmark:") {
+		id := strings.TrimPrefix(string(item.Id), "bookmark:")
+		bookmark, ok := l.Bookmarks.Find(id)
+		if !ok {
+			return
+		}
+		context := ui.Current()
+		l.resetToRoot()
+		if isWebAddress(bookmark.Address) {
+			context.OpenURL(bookmark.Address)
+		} else if strings.HasPrefix(strings.ToLower(bookmark.Address), "shell:appsfolder\\") {
+			if err := mygo.Shell.LaunchApp(mygo.InstalledApp{Path: bookmark.Address}); err != nil {
+				log.Print("open bookmark app: ", err)
+			}
+		} else if err := mygo.Shell.OpenPath(bookmark.Address); err != nil {
+			log.Print("open bookmark: ", err)
+		}
+		return
 	}
 	// 剪贴板历史条目：把保存的完整快照写回系统剪贴板，然后隐藏面板。
 	if strings.HasPrefix(string(item.Id), "clipboard:") {
