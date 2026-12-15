@@ -60,7 +60,7 @@ func (f fakeScanner) Scan(context.Context, string) iter.Seq2[[]ntfs.Entry, error
 }
 
 func TestCatalogSearchAndExclusion(t *testing.T) {
-	catalog := NewCatalog(nil)
+	catalog := NewCatalog(nil, FilterOptions{ExcludeSystemDirs: true})
 	catalog.scanner = fakeScanner{
 		volumes: []ntfs.Volume{{ID: "C:", MountPoint: `C:\`, Label: "System"}},
 		batches: [][]ntfs.Entry{{
@@ -132,7 +132,7 @@ func TestUSNChanges(t *testing.T) {
 			{Name: "Users", Parent: RootRecord, Record: 10, Flags: FlagDirectory},
 			{Name: "Alice", Parent: 10, Record: 20, Flags: FlagDirectory},
 			{Name: "report.txt", Parent: 20, Record: 30, Size: 10, MTime: 100},
-		})),
+		}, FilterOptions{})),
 	}
 	catalog := NewCatalog(nil)
 	catalog.volumes = []*volumeState{state}

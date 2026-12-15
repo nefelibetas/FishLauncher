@@ -103,6 +103,7 @@ func NewLauncher() *FishLauncher {
 	engines = append(engines, loadCustomEngines()...)
 	engineSignal := ui.NewSignalFunc(engines, launcher.SearchEnginesEqual)
 	adding := ui.NewSignal(false)
+	filterOptions := loadFileFilterOptions()
 	fileLimit := ui.NewSignal(files.PageSize)
 	fileHasMore := ui.NewSignal(false)
 	clipboardHistory := clipboard.NewHistory()
@@ -128,7 +129,7 @@ func NewLauncher() *FishLauncher {
 		func(fn func()) { launcher.Panel.Update(fn) },
 		func() float64 { return launcher.iconScale },
 	)
-	launcher.Files = files.NewCatalog(func(fn func()) { launcher.Panel.Update(fn) })
+	launcher.Files = files.NewCatalog(func(fn func()) { launcher.Panel.Update(fn) }, filterOptions)
 	launcher.addEngineForm = pages.NewAddEngineForm(launcher.addSearchEngine, launcher.cancelAddEngine)
 	launcher.contentPane = pages.NewContentPane(
 		query, searchMode, searchEngine, engineSignal, actions, results, selected,

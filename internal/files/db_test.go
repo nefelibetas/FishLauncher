@@ -24,7 +24,7 @@ func TestDatabaseRoundTripAndUSNCatchUp(t *testing.T) {
 		journal:   ntfs.Journal{JournalID: 7, FirstUSN: 1, NextUSN: 100},
 		scanCalls: &scanCalls,
 	}
-	built, dirty, err := first.loadAll()
+	built, dirty, err := first.loadAll(first.filter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestDatabaseRoundTripAndUSNCatchUp(t *testing.T) {
 			}, nil
 		},
 	}
-	loaded, dirty, err := second.loadAll()
+	loaded, dirty, err := second.loadAll(second.filter)
 	if err != nil {
 		t.Fatalf("loadAll: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestDatabaseFallbackOnCorruptionAndJournalReset(t *testing.T) {
 			batches: [][]ntfs.Entry{{entry}},
 			journal: ntfs.Journal{JournalID: 1, FirstUSN: 0, NextUSN: 100},
 		}
-		built, dirty, err := catalog.loadAll()
+		built, dirty, err := catalog.loadAll(catalog.filter)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -151,7 +151,7 @@ func TestDatabaseFallbackOnCorruptionAndJournalReset(t *testing.T) {
 		journal:   ntfs.Journal{JournalID: 1, FirstUSN: 0, NextUSN: 100},
 		scanCalls: &scanCalls,
 	}
-	if _, _, err := catalog.loadAll(); err != nil {
+	if _, _, err := catalog.loadAll(catalog.filter); err != nil {
 		t.Fatalf("corrupt database fallback: %v", err)
 	}
 	if scanCalls != 1 {
@@ -169,7 +169,7 @@ func TestDatabaseFallbackOnCorruptionAndJournalReset(t *testing.T) {
 		journal:   ntfs.Journal{JournalID: 1, FirstUSN: 200, NextUSN: 300},
 		scanCalls: &scanCalls,
 	}
-	if _, _, err := catalog.loadAll(); err != nil {
+	if _, _, err := catalog.loadAll(catalog.filter); err != nil {
 		t.Fatalf("wrapped journal fallback: %v", err)
 	}
 	if scanCalls != 1 {
@@ -187,10 +187,28 @@ func TestDatabaseFallbackOnCorruptionAndJournalReset(t *testing.T) {
 		journal:   ntfs.Journal{JournalID: 2, FirstUSN: 0, NextUSN: 100},
 		scanCalls: &scanCalls,
 	}
-	if _, _, err := catalog.loadAll(); err != nil {
+	if _, _, err := catalog.loadAll(catalog.filter); err != nil {
 		t.Fatalf("journal id fallback: %v", err)
 	}
 	if scanCalls != 1 {
 		t.Fatalf("journal id scanCalls = %d, want 1", scanCalls)
+	}
+
+	// 过滤规则变化后旧数据库不再匹配，必须重新扫描。
+	save()
+	scanCalls = 0
+	catalog = NewCatalog(nil, FilterOptions{ExcludeSystemDirs: true})
+	catalog.databasePath = databasePath
+	catalog.scanner = fakeScanner{
+		volumes:   []ntfs.Volume{volume},
+		batches:   [][]ntfs.Entry{{entry}},
+		journal:   ntfs.Journal{JournalID: 1, FirstUSN: 0, NextUSN: 100},
+		scanCalls: &scanCalls,
+	}
+	if _, _, err := catalog.loadAll(catalog.filter); err != nil {
+		t.Fatalf("filter mismatch fallback: %v", err)
+	}
+	if scanCalls != 1 {
+		t.Fatalf("filter mismatch scanCalls = %d, want 1", scanCalls)
 	}
 }

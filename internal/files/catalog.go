@@ -54,6 +54,8 @@ type volumeState struct {
 	journalID     int64
 	checkpoint    int64
 	journalActive bool
+	// filter 是该卷索引使用的目录排除规则，USN 增量也按它过滤。
+	filter FilterOptions
 }
 
 // Result 是文件搜索的一条结果。
@@ -89,12 +91,19 @@ type Catalog struct {
 	// generation 在索引内容或 checkpoint 变化时递增，避免保存期间的新改动
 	// 被误标为已落盘。
 	generation uint64
+	// filter 是当前可选的目录排除规则；改变后需要重新扫描索引。
+	filter FilterOptions
 }
 
-// NewCatalog 创建文件目录。post 必须把函数投递回主线程。
-func NewCatalog(post func(func())) *Catalog {
+// NewCatalog 创建文件目录。post 必须把函数投递回主线程。options 是可选
+// 的目录排除规则，省略时只排除始终排除的 NTFS / 更新残留目录。
+func NewCatalog(post func(func()), options ...FilterOptions) *Catalog {
 	if post == nil {
 		post = func(fn func()) { fn() }
+	}
+	var filter FilterOptions
+	if len(options) > 0 {
+		filter = options[0]
 	}
 	return &Catalog{
 		Loading:      ui.NewSignal(false),
@@ -102,7 +111,24 @@ func NewCatalog(post func(func())) *Catalog {
 		Version:      ui.NewSignal(0),
 		post:         post,
 		databasePath: defaultDatabasePath(),
+		filter:       filter,
 	}
+}
+
+// ApplyFilterOptions 更新目录排除规则并重新加载索引。规则没变时什么也
+// 不做；正在加载时，本次结果会被丢弃，完成后自动按新规则重新加载。
+func (catalog *Catalog) ApplyFilterOptions(options FilterOptions) {
+	catalog.mu.Lock()
+	if catalog.filter == options {
+		catalog.mu.Unlock()
+		return
+	}
+	catalog.filter = options
+	catalog.volumes = nil
+	catalog.dirty = true
+	catalog.generation++
+	catalog.mu.Unlock()
+	catalog.Load()
 }
 
 // Load 异步枚举所有 NTFS 卷、扫描 MFT 并构建索引。
@@ -112,8 +138,11 @@ func (catalog *Catalog) Load() {
 	}
 	catalog.Loading.Set(true)
 	catalog.Error.Set("")
+	catalog.mu.RLock()
+	options := catalog.filter
+	catalog.mu.RUnlock()
 	go func() {
-		built, dirty, err := catalog.loadAll()
+		built, dirty, err := catalog.loadAll(options)
 		key := ""
 		if err != nil {
 			log.Print("load file index: ", err)
@@ -123,17 +152,25 @@ func (catalog *Catalog) Load() {
 			}
 		}
 		catalog.post(func() {
-			if err == nil {
-				catalog.mu.Lock()
+			catalog.mu.Lock()
+			stale := catalog.filter != options
+			if err == nil && !stale {
 				catalog.volumes = built
 				catalog.dirty = dirty
 				catalog.generation++
-				catalog.mu.Unlock()
-				catalog.Version.Set(catalog.Version.Peek() + 1)
-				catalog.watchOnce.Do(func() { go catalog.watch() })
 			}
-			catalog.Error.Set(key)
+			catalog.mu.Unlock()
+			if !stale {
+				if err == nil {
+					catalog.Version.Set(catalog.Version.Peek() + 1)
+					catalog.watchOnce.Do(func() { go catalog.watch() })
+				}
+				catalog.Error.Set(key)
+			}
 			catalog.Loading.Set(false)
+			if stale {
+				catalog.Load()
+			}
 		})
 	}()
 }
@@ -161,12 +198,15 @@ func (catalog *Catalog) scanAll() ([]*volumeState, error) {
 	if err != nil {
 		return nil, err
 	}
+	catalog.mu.RLock()
+	options := catalog.filter
+	catalog.mu.RUnlock()
 	built := make([]*volumeState, 0, len(volumes))
 	for _, volume := range volumes {
 		if volume.MountPoint == "" {
 			continue
 		}
-		state, err := scanVolumeState(source, volume)
+		state, err := scanVolumeState(source, volume, options)
 		if err != nil {
 			return nil, err
 		}
@@ -176,7 +216,7 @@ func (catalog *Catalog) scanAll() ([]*volumeState, error) {
 }
 
 // scanVolumeState 对单个卷做一次全量 MFT 扫描，并在扫描前记录 USN checkpoint。
-func scanVolumeState(source scanner, volume ntfs.Volume) (*volumeState, error) {
+func scanVolumeState(source scanner, volume ntfs.Volume, options FilterOptions) (*volumeState, error) {
 	// 在扫描 MFT 前记录 checkpoint，扫描期间发生的变更由 USN 回放补上。
 	journal, journalErr := source.Journal(volume.ID)
 	journalActive := journalErr == nil
@@ -187,12 +227,13 @@ func scanVolumeState(source scanner, volume ntfs.Volume) (*volumeState, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw = FilterExcluded(raw)
+	raw = FilterExcluded(raw, options)
 	state := &volumeState{
 		id:            volume.ID,
 		root:          volume.MountPoint,
 		base:          Build(raw),
 		journalActive: journalActive,
+		filter:        options,
 	}
 	if journalActive {
 		state.journalID = journal.JournalID
@@ -204,7 +245,7 @@ func scanVolumeState(source scanner, volume ntfs.Volume) (*volumeState, error) {
 // loadAll 优先读取数据库缓存并用 USN 补上退出后的变化；缓存不存在、
 // 损坏或无法补差时回退到全量扫描。返回值 dirty 表示内存状态还没有
 // 写入数据库。
-func (catalog *Catalog) loadAll() ([]*volumeState, bool, error) {
+func (catalog *Catalog) loadAll(options FilterOptions) ([]*volumeState, bool, error) {
 	source, err := catalog.ensureScanner()
 	if err != nil {
 		return nil, false, err
@@ -215,9 +256,9 @@ func (catalog *Catalog) loadAll() ([]*volumeState, bool, error) {
 	}
 	saved := make(map[string]*volumeState)
 	if catalog.databasePath != "" && databaseExists(catalog.databasePath) {
-		states, err := readDatabase(catalog.databasePath)
+		states, err := readDatabase(catalog.databasePath, options)
 		if err != nil {
-			if !errors.Is(err, os.ErrNotExist) {
+			if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errFilterMismatch) {
 				log.Printf("read file database %s: %v", catalog.databasePath, err)
 			}
 		} else {
@@ -242,7 +283,7 @@ func (catalog *Catalog) loadAll() ([]*volumeState, bool, error) {
 				continue
 			}
 		}
-		state, err := scanVolumeState(source, volume)
+		state, err := scanVolumeState(source, volume, options)
 		if err != nil {
 			return nil, false, err
 		}
@@ -314,10 +355,11 @@ func (catalog *Catalog) Save() error {
 		return nil
 	}
 	generation := catalog.generation
+	options := catalog.filter
 	volumes := snapshotVolumes(catalog.volumes)
 	catalog.mu.Unlock()
 
-	if err := writeDatabase(path, volumes); err != nil {
+	if err := writeDatabase(path, options, volumes); err != nil {
 		return err
 	}
 
@@ -666,10 +708,8 @@ func (volume *volumeState) isExcluded(raw RawEntry) bool {
 	if raw.Parent == RootRecord && strings.HasPrefix(raw.Name, "$") {
 		return true
 	}
-	if raw.Flags&FlagDirectory != 0 {
-		if _, skip := excludedDirNames[strings.ToLower(raw.Name)]; skip {
-			return true
-		}
+	if raw.Flags&FlagDirectory != 0 && volume.filter.excludedDirName(raw.Name) {
+		return true
 	}
 	parent := raw.Parent
 	for depth := 0; depth < 256 && parent != RootRecord; depth++ {
@@ -677,10 +717,8 @@ func (volume *volumeState) isExcluded(raw RawEntry) bool {
 		if !ok {
 			return false
 		}
-		if rawParent.Flags&FlagDirectory != 0 {
-			if _, skip := excludedDirNames[strings.ToLower(rawParent.Name)]; skip {
-				return true
-			}
+		if rawParent.Flags&FlagDirectory != 0 && volume.filter.excludedDirName(rawParent.Name) {
+			return true
 		}
 		parent = rawParent.Parent
 	}

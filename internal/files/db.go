@@ -13,11 +13,15 @@ import (
 
 const (
 	dbMagic     = "FSLFDB01"
-	dbVersion   = 1
+	dbVersion   = 2
 	dbHeadBytes = len(dbMagic) + 4
 )
 
-var errCorruptDatabase = errors.New("files: corrupt database")
+var (
+	errCorruptDatabase = errors.New("files: corrupt database")
+	// errFilterMismatch 表示数据库是用另一套排除规则建立的，需要重新扫描。
+	errFilterMismatch = errors.New("files: filter options mismatch")
+)
 
 // defaultDatabasePath 返回文件索引数据库的默认路径。索引是缓存，放在
 // 用户缓存目录，避免随 Roaming 配置同步。
@@ -75,7 +79,7 @@ func snapshotVolumes(volumes []*volumeState) []volumeSnapshot {
 }
 
 // writeDatabase 原子写入数据库：先写临时文件，校验后重命名覆盖。
-func writeDatabase(path string, volumes []volumeSnapshot) error {
+func writeDatabase(path string, filter FilterOptions, volumes []volumeSnapshot) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -99,6 +103,7 @@ func writeDatabase(path string, volumes []volumeSnapshot) error {
 
 	out.raw([]byte(dbMagic))
 	out.u32(dbVersion)
+	out.u32(filter.mask())
 	out.u64(uint64(len(volumes)))
 	for _, volume := range volumes {
 		out.string(volume.id)
@@ -145,9 +150,9 @@ func writeDatabase(path string, volumes []volumeSnapshot) error {
 	return nil
 }
 
-// readDatabase 读取数据库并重建各卷状态。格式或校验失败都返回错误，
-// 调用方应回退到全量扫描。
-func readDatabase(path string) ([]*volumeState, error) {
+// readDatabase 读取数据库并重建各卷状态。格式、排除规则或校验失败都
+// 返回错误，调用方应回退到全量扫描。
+func readDatabase(path string, filter FilterOptions) ([]*volumeState, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -179,6 +184,13 @@ func readDatabase(path string) ([]*volumeState, error) {
 	}
 	if version != dbVersion {
 		return nil, errCorruptDatabase
+	}
+	storedFilter, err := in.u32()
+	if err != nil {
+		return nil, err
+	}
+	if storedFilter != filter.mask() {
+		return nil, errFilterMismatch
 	}
 	count, err := in.u64()
 	if err != nil {
@@ -285,6 +297,7 @@ func readDatabase(path string) ([]*volumeState, error) {
 			journalID:     journalID,
 			checkpoint:    checkpoint,
 			journalActive: active,
+			filter:        filter,
 		}
 		state.rebuildDelta()
 		volumes = append(volumes, state)

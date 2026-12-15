@@ -6,37 +6,85 @@ import "strings"
 // 与 native ntfs.Entry.Flags bit 0 保持一致。
 const FlagDirectory uint16 = 1
 
-// excludedDirNames 是不进入文件索引的目录名（忽略大小写）。
-// 既有系统目录，也有常见的开发缓存目录，避免它们稀释结果。
-var excludedDirNames = map[string]struct{}{
-	"$extend":                   {},
-	"$recycle.bin":              {},
-	"$winreagent":               {},
-	"$windows.~bt":              {},
-	"$windows.~ws":              {},
-	".git":                      {},
-	".venv":                     {},
-	"__pycache__":               {},
-	"appdata":                   {},
-	"config.msi":                {},
-	"documents and settings":    {},
-	"msocache":                  {},
-	"node_modules":              {},
-	"onedrivetemp":              {},
-	"perflogs":                  {},
+// FilterOptions 控制可选的目录排除规则；零值表示不启用任何可选规则。
+// NTFS 元数据与 Windows 更新残留目录始终排除，不受这里影响。
+type FilterOptions struct {
+	// ExcludeSystemDirs 跳过 Windows、Program Files、ProgramData、AppData
+	// 等系统目录。
+	ExcludeSystemDirs bool `json:"excludeSystemDirs"`
+	// ExcludeDevCaches 跳过 .git、node_modules、target、venv 等开发缓存目录。
+	ExcludeDevCaches bool `json:"excludeDevCaches"`
+}
+
+func (options FilterOptions) mask() uint32 {
+	var mask uint32
+	if options.ExcludeSystemDirs {
+		mask |= 1 << 0
+	}
+	if options.ExcludeDevCaches {
+		mask |= 1 << 1
+	}
+	return mask
+}
+
+// alwaysExcludedDirNames 是 NTFS 元数据与 Windows 更新残留目录（忽略大小写），
+// 无论用户选项如何都不进入索引。
+var alwaysExcludedDirNames = map[string]struct{}{
+	"$extend":      {},
+	"$recycle.bin": {},
+	"$winreagent":  {},
+	"$windows.~bt": {},
+	"$windows.~ws": {},
+}
+
+// systemExcludedDirNames 是可选的 Windows / 系统目录规则。
+var systemExcludedDirNames = map[string]struct{}{
+	"windows":                   {},
 	"program files":             {},
 	"program files (x86)":       {},
 	"programdata":               {},
-	"recovery":                  {},
+	"appdata":                   {},
 	"system volume information": {},
-	"target":                    {},
-	"venv":                      {},
-	"windows":                   {},
+	"recovery":                  {},
+	"perflogs":                  {},
+	"msocache":                  {},
+	"config.msi":                {},
+	"documents and settings":    {},
+}
+
+// devExcludedDirNames 是可选的开发缓存目录规则。
+var devExcludedDirNames = map[string]struct{}{
+	".git":         {},
+	".venv":        {},
+	"venv":         {},
+	"__pycache__":  {},
+	"node_modules": {},
+	"target":       {},
+	"onedrivetemp": {},
+}
+
+// excludedDirName 报告目录名按当前选项是否应被排除（忽略大小写）。
+func (options FilterOptions) excludedDirName(name string) bool {
+	lower := strings.ToLower(name)
+	if _, skip := alwaysExcludedDirNames[lower]; skip {
+		return true
+	}
+	if options.ExcludeSystemDirs {
+		if _, skip := systemExcludedDirNames[lower]; skip {
+			return true
+		}
+	}
+	if options.ExcludeDevCaches {
+		if _, skip := devExcludedDirNames[lower]; skip {
+			return true
+		}
+	}
+	return false
 }
 
 // FilterExcluded 删除被排除目录及其全部后代条目。
 // 目录关系通过 MFT 记录号连接；父目录不在列表中的条目按顶层处理。
-func FilterExcluded(raw []RawEntry) []RawEntry {
+func FilterExcluded(raw []RawEntry, options FilterOptions) []RawEntry {
 	if len(raw) == 0 {
 		return raw
 	}
@@ -64,12 +112,7 @@ func FilterExcluded(raw []RawEntry) []RawEntry {
 			return false
 		}
 		visiting[record] = true
-		excluded := false
-		if _, skip := excludedDirNames[strings.ToLower(raw[idx].Name)]; skip {
-			excluded = true
-		} else {
-			excluded = excludedDir(raw[idx].Parent)
-		}
+		excluded := options.excludedDirName(raw[idx].Name) || excludedDir(raw[idx].Parent)
 		delete(visiting, record)
 		memo[record] = excluded
 		return excluded
@@ -78,7 +121,7 @@ func FilterExcluded(raw []RawEntry) []RawEntry {
 	filtered := make([]RawEntry, 0, len(raw))
 	for i := range raw {
 		entry := raw[i]
-		// 根目录下的 $MFT、$Extend 等是 NTFS 元数据，不是用户文件。
+		// 根目录下的 $MFT、$LogFile 等是 NTFS 元数据，不是用户文件。
 		if entry.Parent == RootRecord && strings.HasPrefix(entry.Name, "$") {
 			continue
 		}

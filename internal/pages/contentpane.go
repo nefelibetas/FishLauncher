@@ -412,13 +412,6 @@ func (contentPane *ContentPane) moveSelection(delta int) {
 func (contentPane *ContentPane) rowContent(contentItem launcher.ContentItem, row ui.ListRow) {
 	// 单击与 Enter/双击走同一个激活入口。
 	row.Element().OnClick(func() { contentPane.activateItem(contentItem) })
-	// 最后 50 条进入可见区域时提前请求下一页；Post 避免在构建行时改信号。
-	if contentPane.filesHasMore != nil && contentPane.filesHasMore.Peek() {
-		items := contentPane.visibleItems()
-		if len(items) > 50 && row.Index() >= len(items)-50 {
-			ui.Current().Post(contentPane.requestLoadMore)
-		}
-	}
 	contentPane.rowIcon(contentItem)
 	ui.Column().Style(design.RowBody).Children(func() {
 		ui.Text(contentItem.Name).Style(design.RowTitle)
