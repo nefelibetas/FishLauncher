@@ -75,9 +75,11 @@ type Catalog struct {
 	// Version 在索引发布、USN 更新或失败后递增，驱动搜索结果重建。
 	Version *ui.Signal[int]
 
-	post    func(func())
-	scanner scanner
-	volumes []volumeIndex
+	post      func(func())
+	scanner   scanner
+	volumes   []*volumeState
+	watchOnce sync.Once
+	mu        sync.RWMutex
 }
 
 // NewCatalog 创建文件目录。post 必须把函数投递回主线程。
@@ -163,11 +165,17 @@ func (catalog *Catalog) scanAll() ([]*volumeState, error) {
 			return nil, err
 		}
 		raw = FilterExcluded(raw)
-		built = append(built, volumeIndex{
-			id:    volume.ID,
-			root:  volume.MountPoint,
-			index: Build(raw),
-		})
+		state := &volumeState{
+			id:            volume.ID,
+			root:          volume.MountPoint,
+			base:          Build(raw),
+			journalActive: journalActive,
+		}
+		if journalActive {
+			state.journalID = journal.JournalID
+			state.checkpoint = journal.NextUSN
+		}
+		built = append(built, state)
 	}
 	return built, nil
 }
@@ -238,4 +246,354 @@ func (catalog *Catalog) SearchLimit(query string, limit int) ([]Result, bool) {
 		}
 	}
 	return results, hasMore
+}
+
+func (catalog *Catalog) watch() {
+	ticker := time.NewTicker(journalPollInterval)
+	defer ticker.Stop()
+	for range ticker.C {
+		catalog.pollChanges()
+	}
+}
+
+// pollChanges 读取各卷 USN 增量并应用到内存索引。
+func (catalog *Catalog) pollChanges() {
+	type snapshot struct {
+		id         string
+		journalID  int64
+		checkpoint int64
+	}
+	catalog.mu.RLock()
+	source := catalog.scanner
+	snapshots := make([]snapshot, 0, len(catalog.volumes))
+	for _, volume := range catalog.volumes {
+		if volume.journalActive {
+			snapshots = append(snapshots, snapshot{
+				id:         volume.id,
+				journalID:  volume.journalID,
+				checkpoint: volume.checkpoint,
+			})
+		}
+	}
+	catalog.mu.RUnlock()
+	if source == nil || len(snapshots) == 0 {
+		return
+	}
+	for _, snap := range snapshots {
+		batch, err := source.Changes(context.Background(), snap.id, snap.checkpoint)
+		if err != nil {
+			if errors.Is(err, ntfs.ErrJournalNotActive) {
+				catalog.mu.Lock()
+				if volume := catalog.volumeLocked(snap.id); volume != nil {
+					volume.journalActive = false
+				}
+				catalog.mu.Unlock()
+			} else {
+				log.Printf("poll file journal %s: %v", snap.id, err)
+			}
+			continue
+		}
+		if batch.Wrapped || batch.JournalID != snap.journalID {
+			log.Printf("file journal reset on %s: wrapped=%v changed=%v", snap.id, batch.Wrapped, batch.JournalID != snap.journalID)
+			catalog.post(catalog.Load)
+			continue
+		}
+		catalog.mu.Lock()
+		volume := catalog.volumeLocked(snap.id)
+		if volume == nil {
+			catalog.mu.Unlock()
+			continue
+		}
+		changed := volume.applyChanges(batch.Changes)
+		if batch.NextUSN > volume.checkpoint {
+			volume.checkpoint = batch.NextUSN
+		}
+		needsReload := len(volume.delta) > maxDeltaChanges
+		catalog.mu.Unlock()
+		if needsReload {
+			log.Printf("file index delta too large on %s; rebuilding", snap.id)
+			catalog.post(catalog.Load)
+			return
+		}
+		if changed {
+			catalog.post(func() {
+				catalog.Version.Set(catalog.Version.Peek() + 1)
+			})
+		}
+	}
+}
+
+func (catalog *Catalog) volumeLocked(id string) *volumeState {
+	for _, volume := range catalog.volumes {
+		if volume.id == id {
+			return volume
+		}
+	}
+	return nil
+}
+
+func (volume *volumeState) search(query string, limit int) ([]Result, bool) {
+	if volume == nil || volume.base == nil || limit <= 0 {
+		return nil, false
+	}
+	results := make([]Result, 0, min(limit, 64))
+	hasMore := false
+	// 先取基础索引，多取一些抵消 tombstone 的影响。
+	baseLimit := limit + 1 + len(volume.deleted)
+	refs := volume.base.SearchLimit(query, baseLimit)
+	if len(refs) >= baseLimit {
+		hasMore = true
+	}
+	for _, ref := range refs {
+		if _, deleted := volume.deleted[ref]; deleted {
+			continue
+		}
+		if len(results) >= limit+1 {
+			hasMore = true
+			break
+		}
+		result, ok := volume.resultFromBase(ref)
+		if ok {
+			results = append(results, result)
+		}
+	}
+	if len(results) <= limit && volume.deltaIndex != nil {
+		deltaRefs := volume.deltaIndex.SearchLimit(query, limit+1)
+		for _, ref := range deltaRefs {
+			if len(results) >= limit+1 {
+				hasMore = true
+				break
+			}
+			result, ok := volume.resultFromDelta(ref)
+			if ok {
+				results = append(results, result)
+			}
+		}
+	}
+	if len(results) > limit {
+		hasMore = true
+		results = results[:limit]
+	}
+	return results, hasMore
+}
+
+func (volume *volumeState) resultFromBase(ref Ref) (Result, bool) {
+	entry, ok := volume.base.EntryAt(ref)
+	if !ok {
+		return Result{}, false
+	}
+	name := string(volume.base.NameBytes(entry.NameID))
+	if name == "" {
+		return Result{}, false
+	}
+	path, ok := volume.pathOf(name, entry.ParentRecord())
+	if !ok {
+		return Result{}, false
+	}
+	base, ok := volume.base.BaseAt(ref)
+	if !ok {
+		return Result{}, false
+	}
+	return volume.result(name, path, base, entry.EntryFlags(), ref), true
+}
+
+func (volume *volumeState) resultFromDelta(ref Ref) (Result, bool) {
+	entry, ok := volume.deltaIndex.EntryAt(ref)
+	if !ok {
+		return Result{}, false
+	}
+	name := string(volume.deltaIndex.NameBytes(entry.NameID))
+	if name == "" {
+		return Result{}, false
+	}
+	path, ok := volume.pathOf(name, entry.ParentRecord())
+	if !ok {
+		return Result{}, false
+	}
+	base, ok := volume.deltaIndex.BaseAt(ref)
+	if !ok {
+		return Result{}, false
+	}
+	return volume.result(name, path, base, entry.EntryFlags(), ref), true
+}
+
+func (volume *volumeState) result(name, path string, base BaseRecord, flags uint16, ref Ref) Result {
+	isDir := flags&FlagDirectory != 0
+	size := int64(base.Size)
+	if isDir {
+		size = -1
+	}
+	return Result{
+		Name:   name,
+		Path:   path,
+		Size:   size,
+		MTime:  time.Unix(int64(base.MTime), 0),
+		IsDir:  isDir,
+		Ref:    ref,
+		Volume: volume.id,
+	}
+}
+
+func (volume *volumeState) pathOf(name string, parent uint32) (string, bool) {
+	parts := []string{name}
+	for depth := 0; depth < 256; depth++ {
+		if parent == RootRecord {
+			var builder strings.Builder
+			prefix := strings.TrimRight(volume.root, `\/`)
+			builder.Grow(len(prefix) + len(parts)*8)
+			if prefix != "" {
+				builder.WriteString(prefix)
+			}
+			for i := len(parts) - 1; i >= 0; i-- {
+				builder.WriteByte('\\')
+				builder.WriteString(parts[i])
+			}
+			return builder.String(), true
+		}
+		parentRaw, ok := volume.lookupRecord(parent)
+		if !ok || parentRaw.Name == "" {
+			return "", false
+		}
+		parts = append(parts, parentRaw.Name)
+		parent = parentRaw.Parent
+	}
+	return "", false
+}
+
+// lookupRecord 返回记录号当前的名字和父记录；delta 优先于基础索引。
+func (volume *volumeState) lookupRecord(record uint32) (RawEntry, bool) {
+	if raw, ok := volume.delta[record]; ok {
+		return raw, true
+	}
+	ref, ok := volume.base.SlotForRecord(record)
+	if !ok {
+		return RawEntry{}, false
+	}
+	if _, deleted := volume.deleted[ref]; deleted {
+		return RawEntry{}, false
+	}
+	entry, ok := volume.base.EntryAt(ref)
+	if !ok {
+		return RawEntry{}, false
+	}
+	base, ok := volume.base.BaseAt(ref)
+	if !ok {
+		return RawEntry{}, false
+	}
+	name := string(volume.base.NameBytes(entry.NameID))
+	return RawEntry{
+		Name:   name,
+		Parent: entry.ParentRecord(),
+		Record: record,
+		Size:   base.Size,
+		MTime:  base.MTime,
+		Flags:  entry.EntryFlags(),
+	}, true
+}
+
+func (volume *volumeState) applyChanges(changes []ntfs.Change) bool {
+	if len(changes) == 0 {
+		return false
+	}
+	sort.SliceStable(changes, func(i, j int) bool { return changes[i].USN < changes[j].USN })
+	changed := false
+	for _, change := range changes {
+		switch {
+		case change.Reason&(ntfs.ReasonFileDelete|ntfs.ReasonRenameOldName) != 0:
+			changed = volume.removeRecord(change.Record) || changed
+		case change.Reason&ntfs.ReasonClose != 0 && change.Reason&^ntfs.ReasonClose == 0:
+			continue
+		default:
+			raw := RawEntry{
+				Name:   change.Name,
+				Parent: change.Parent,
+				Record: change.Record,
+				Size:   change.Size,
+				MTime:  change.MTime,
+				Flags:  change.Flags,
+			}
+			if raw.Name == "" {
+				continue
+			}
+			if volume.isExcluded(raw) {
+				changed = volume.removeRecord(raw.Record) || changed
+				continue
+			}
+			changed = volume.putRecord(raw) || changed
+		}
+	}
+	if changed {
+		volume.rebuildDelta()
+	}
+	return changed
+}
+
+func (volume *volumeState) isExcluded(raw RawEntry) bool {
+	if raw.Parent == RootRecord && strings.HasPrefix(raw.Name, "$") {
+		return true
+	}
+	if raw.Flags&FlagDirectory != 0 {
+		if _, skip := excludedDirNames[strings.ToLower(raw.Name)]; skip {
+			return true
+		}
+	}
+	parent := raw.Parent
+	for depth := 0; depth < 256 && parent != RootRecord; depth++ {
+		rawParent, ok := volume.lookupRecord(parent)
+		if !ok {
+			return false
+		}
+		if rawParent.Flags&FlagDirectory != 0 {
+			if _, skip := excludedDirNames[strings.ToLower(rawParent.Name)]; skip {
+				return true
+			}
+		}
+		parent = rawParent.Parent
+	}
+	return false
+}
+
+func (volume *volumeState) putRecord(raw RawEntry) bool {
+	delete(volume.delta, raw.Record)
+	if ref, ok := volume.base.SlotForRecord(raw.Record); ok {
+		if volume.deleted == nil {
+			volume.deleted = make(map[Ref]struct{})
+		}
+		volume.deleted[ref] = struct{}{}
+	}
+	if volume.delta == nil {
+		volume.delta = make(map[uint32]RawEntry)
+	}
+	volume.delta[raw.Record] = raw
+	return true
+}
+
+func (volume *volumeState) removeRecord(record uint32) bool {
+	changed := false
+	if _, ok := volume.delta[record]; ok {
+		delete(volume.delta, record)
+		changed = true
+	}
+	if ref, ok := volume.base.SlotForRecord(record); ok {
+		if volume.deleted == nil {
+			volume.deleted = make(map[Ref]struct{})
+		}
+		if _, exists := volume.deleted[ref]; !exists {
+			volume.deleted[ref] = struct{}{}
+			changed = true
+		}
+	}
+	return changed
+}
+
+func (volume *volumeState) rebuildDelta() {
+	if len(volume.delta) == 0 {
+		volume.deltaIndex = nil
+		return
+	}
+	raw := make([]RawEntry, 0, len(volume.delta))
+	for _, entry := range volume.delta {
+		raw = append(raw, entry)
+	}
+	volume.deltaIndex = Build(raw)
 }
