@@ -10,4 +10,6 @@ type Bookmark struct {
 	Name string
 	// Address 是要打开的 URL 或文件路径。
 	Address string
+	// IconKey 是应用图标缓存键；为空时主页使用通用书签图标。
+	IconKey string
 }

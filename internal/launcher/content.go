@@ -7,6 +7,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// HighlightRange 是 Name 中需要高亮的字符范围，单位是 rune 下标，左闭右开。
+type HighlightRange struct {
+	Start int
+	End   int
+}
+
 // ItemId 是条目的稳定标识，格式为 "来源:标识"：冒号前的来源说明条目是
 // 什么，冒号后的部分由来源决定。动作项以 "action:" 开头，应用是
 // "app:"+应用 ID，文件是 "file:"+路径，书签是 "bookmark:"+书签 ID。
@@ -27,6 +33,9 @@ type ContentItem struct {
 	IconColor style.Color
 	// Name 是条目的主文本。
 	Name string
+	// Highlights 是 Name 中命中搜索词的范围：界面会加粗并用强调色标注。
+	// 为空时按普通文本显示。
+	Highlights []HighlightRange
 	// Path 是条目的路径或地址，为空时不显示。
 	Path string
 	// Size 是条目的大小（字节）；-1 表示未知，不显示。

@@ -466,6 +466,134 @@ func (msgs Messages) AddBookmark() string {
 	return Catalog.Format(msgs.locale, "addBookmark", nil)
 }
 
+// BookmarkName says "名称"
+// in the language the app shows.
+//
+// 添加书签表单：名称标签。
+func BookmarkName() string {
+	return i18n.Say(func(l string) string { return In(l).BookmarkName() })
+}
+
+// BookmarkName says "名称"
+// in the language of msgs.
+//
+// 添加书签表单：名称标签。
+func (msgs Messages) BookmarkName() string {
+	return Catalog.Format(msgs.locale, "bookmarkName", nil)
+}
+
+// BookmarkAddress says "地址"
+// in the language the app shows.
+//
+// 添加书签表单：地址标签。
+func BookmarkAddress() string {
+	return i18n.Say(func(l string) string { return In(l).BookmarkAddress() })
+}
+
+// BookmarkAddress says "地址"
+// in the language of msgs.
+//
+// 添加书签表单：地址标签。
+func (msgs Messages) BookmarkAddress() string {
+	return Catalog.Format(msgs.locale, "bookmarkAddress", nil)
+}
+
+// BookmarkAddressHint says "支持网址或本地路径，例如 https://example.com 或 C:\\path\\to\\file"
+// in the language the app shows.
+//
+// 添加书签表单：地址输入说明。
+func BookmarkAddressHint() string {
+	return i18n.Say(func(l string) string { return In(l).BookmarkAddressHint() })
+}
+
+// BookmarkAddressHint says "支持网址或本地路径，例如 https://example.com 或 C:\\path\\to\\file"
+// in the language of msgs.
+//
+// 添加书签表单：地址输入说明。
+func (msgs Messages) BookmarkAddressHint() string {
+	return Catalog.Format(msgs.locale, "bookmarkAddressHint", nil)
+}
+
+// BookmarkNameRequired says "请输入名称"
+// in the language the app shows.
+//
+// 添加书签表单：名称为空时的错误。
+func BookmarkNameRequired() string {
+	return i18n.Say(func(l string) string { return In(l).BookmarkNameRequired() })
+}
+
+// BookmarkNameRequired says "请输入名称"
+// in the language of msgs.
+//
+// 添加书签表单：名称为空时的错误。
+func (msgs Messages) BookmarkNameRequired() string {
+	return Catalog.Format(msgs.locale, "bookmarkNameRequired", nil)
+}
+
+// BookmarkAddressRequired says "请输入地址"
+// in the language the app shows.
+//
+// 添加书签表单：地址为空时的错误。
+func BookmarkAddressRequired() string {
+	return i18n.Say(func(l string) string { return In(l).BookmarkAddressRequired() })
+}
+
+// BookmarkAddressRequired says "请输入地址"
+// in the language of msgs.
+//
+// 添加书签表单：地址为空时的错误。
+func (msgs Messages) BookmarkAddressRequired() string {
+	return Catalog.Format(msgs.locale, "bookmarkAddressRequired", nil)
+}
+
+// BookmarkAddressInvalid says "请输入有效的网址或文件路径"
+// in the language the app shows.
+//
+// 添加书签表单：地址格式无效时的错误。
+func BookmarkAddressInvalid() string {
+	return i18n.Say(func(l string) string { return In(l).BookmarkAddressInvalid() })
+}
+
+// BookmarkAddressInvalid says "请输入有效的网址或文件路径"
+// in the language of msgs.
+//
+// 添加书签表单：地址格式无效时的错误。
+func (msgs Messages) BookmarkAddressInvalid() string {
+	return Catalog.Format(msgs.locale, "bookmarkAddressInvalid", nil)
+}
+
+// BookmarkDuplicate says "该书签已存在"
+// in the language the app shows.
+//
+// 添加书签表单：地址重复时的错误。
+func BookmarkDuplicate() string {
+	return i18n.Say(func(l string) string { return In(l).BookmarkDuplicate() })
+}
+
+// BookmarkDuplicate says "该书签已存在"
+// in the language of msgs.
+//
+// 添加书签表单：地址重复时的错误。
+func (msgs Messages) BookmarkDuplicate() string {
+	return Catalog.Format(msgs.locale, "bookmarkDuplicate", nil)
+}
+
+// BookmarkSaveFailed says "保存书签失败"
+// in the language the app shows.
+//
+// 添加书签表单：写入书签文件失败时的错误。
+func BookmarkSaveFailed() string {
+	return i18n.Say(func(l string) string { return In(l).BookmarkSaveFailed() })
+}
+
+// BookmarkSaveFailed says "保存书签失败"
+// in the language of msgs.
+//
+// 添加书签表单：写入书签文件失败时的错误。
+func (msgs Messages) BookmarkSaveFailed() string {
+	return Catalog.Format(msgs.locale, "bookmarkSaveFailed", nil)
+}
+
 // Bookmarks says "书签"
 // in the language the app shows.
 //
@@ -608,6 +736,38 @@ func ContextPinHome() string {
 // 右键菜单：把应用固定到主页。
 func (msgs Messages) ContextPinHome() string {
 	return Catalog.Format(msgs.locale, "contextPinHome", nil)
+}
+
+// ContextMoveUp says "上移"
+// in the language the app shows.
+//
+// 右键菜单：把主页固定书签上移。
+func ContextMoveUp() string {
+	return i18n.Say(func(l string) string { return In(l).ContextMoveUp() })
+}
+
+// ContextMoveUp says "上移"
+// in the language of msgs.
+//
+// 右键菜单：把主页固定书签上移。
+func (msgs Messages) ContextMoveUp() string {
+	return Catalog.Format(msgs.locale, "contextMoveUp", nil)
+}
+
+// ContextMoveDown says "下移"
+// in the language the app shows.
+//
+// 右键菜单：把主页固定书签下移。
+func ContextMoveDown() string {
+	return i18n.Say(func(l string) string { return In(l).ContextMoveDown() })
+}
+
+// ContextMoveDown says "下移"
+// in the language of msgs.
+//
+// 右键菜单：把主页固定书签下移。
+func (msgs Messages) ContextMoveDown() string {
+	return Catalog.Format(msgs.locale, "contextMoveDown", nil)
 }
 
 // ContextCopy says "复制"

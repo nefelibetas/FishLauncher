@@ -69,6 +69,10 @@ var (
 	PinMenu = mustMenu("pin")
 	// TrashMenu 表示删除。
 	TrashMenu = mustMenu("trash-2")
+	// ArrowUpMenu 表示上移。
+	ArrowUpMenu = mustMenu("arrow-up")
+	// ArrowDownMenu 表示下移。
+	ArrowDownMenu = mustMenu("arrow-down")
 	// AppWindowMenu 表示打开方式。
 	AppWindowMenu = mustMenu("app-window")
 	// InfoMenu 表示属性。

@@ -37,28 +37,28 @@ func (form *AddEngineForm) Reset() {
 
 // View 是表单：名称、搜索地址、说明和按钮。
 func (form *AddEngineForm) View() ui.Element {
-	return ui.Column().Style(design.AddEngine).Children(func() {
-		ui.Column().Style(design.AddEngineCard).Children(func() {
-			ui.Text(locales.AddEngineTitle()).Style(design.AddEngineTitle)
-			ui.Text(locales.EngineName()).Style(design.AddEngineHint)
+	return ui.Column().Style(design.Form).Children(func() {
+		ui.Column().Style(design.FormBody).Children(func() {
+			ui.Text(locales.AddEngineTitle()).Style(design.FormTitle)
+			ui.Text(locales.EngineName()).Style(design.FormHint)
 			nameInput := ui.TextInput(form.name).
 				Placeholder(locales.EngineName())
 			nameInput.Label(locales.EngineName())
-			nameInput.Style(design.AddEngineInput)
+			nameInput.Style(design.FormInput)
 			nameInput.AutoFocus()
-			ui.Text(locales.EngineURL()).Style(design.AddEngineHint)
+			ui.Text(locales.EngineURL()).Style(design.FormHint)
 			urlInput := ui.TextInput(form.url).
 				Placeholder(locales.EngineURL()).
 				OnSubmit(form.submit)
 			urlInput.Label(locales.EngineURL())
-			urlInput.Style(design.AddEngineInput)
-			ui.Text(locales.EngineURLHint()).Style(design.AddEngineHint)
+			urlInput.Style(design.FormInput)
+			ui.Text(locales.EngineURLHint()).Style(design.FormHint)
 			ui.Show(
 				func() bool { return form.err.Get() != "" },
-				func() { ui.Text(form.err).Style(design.AddEngineError) },
+				func() { ui.Text(form.err).Style(design.FormError) },
 			)
-			ui.Box().Style(design.AddEngineSpacer)
-			ui.Row().Style(design.AddEngineActions).Children(func() {
+			ui.Box().Style(design.FormSpacer)
+			ui.Row().Style(design.FormActions).Children(func() {
 				ui.Button(locales.Cancel()).OnClick(form.cancel)
 				ui.PrimaryButton(locales.Add()).OnClick(form.submit)
 			})

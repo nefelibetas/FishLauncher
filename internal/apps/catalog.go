@@ -150,13 +150,27 @@ func buildIndex(found []mygo.InstalledApp) (*search.Index[launcher.ItemId], map[
 	return search.New(docs), byID
 }
 
-// Search 按拼音、首字母、原文和拉丁词首匹配应用。结果已按匹配层级排序，
-// 同层级保持系统返回的应用顺序。
+// Search 返回应用搜索模式下的条目：Query 为空时按系统顺序返回全部应用，
+// 非空时按拼音、首字母、原文和拉丁词首匹配，并附带名称里的高亮范围。
 func (c *Catalog) Search(query string, mode launcher.SearchMode) []launcher.ContentItem {
 	query = strings.TrimSpace(query)
-	if mode != launcher.ModeApps || query == "" || c.index == nil {
+	if mode != launcher.ModeApps || c.index == nil {
 		c.clearPendingIcons()
 		return nil
+	}
+	if query == "" {
+		apps := c.Apps.Peek()
+		items := make([]launcher.ContentItem, 0, len(apps))
+		for _, app := range apps {
+			items = append(items, launcher.ContentItem{
+				Id:      launcher.AppId(app),
+				Name:    app.Name,
+				Size:    -1,
+				IconKey: app.Path,
+			})
+		}
+		c.prunePending(items)
+		return items
 	}
 	matches := c.index.Search(query)
 	if len(matches) == 0 {
@@ -170,16 +184,29 @@ func (c *Catalog) Search(query string, mode launcher.SearchMode) []launcher.Cont
 			continue
 		}
 		items = append(items, launcher.ContentItem{
-			Id:      match.Key,
-			Name:    app.Name,
-			Size:    -1,
-			IconKey: app.Path,
+			Id:         match.Key,
+			Name:       app.Name,
+			Highlights: convertRanges(match.Ranges),
+			Size:       -1,
+			IconKey:    app.Path,
 		})
 	}
 	// 只保留仍在新结果里的待画图标：旧查询的行已经不会显示，保留的行
 	// 即使没有重建也继续加载。
 	c.prunePending(items)
 	return items
+}
+
+// convertRanges 把搜索层的命中范围转成界面条目使用的类型。
+func convertRanges(ranges []search.Range) []launcher.HighlightRange {
+	if len(ranges) == 0 {
+		return nil
+	}
+	highlights := make([]launcher.HighlightRange, 0, len(ranges))
+	for _, matchRange := range ranges {
+		highlights = append(highlights, launcher.HighlightRange{Start: matchRange.Start, End: matchRange.End})
+	}
+	return highlights
 }
 
 // App 返回条目 ID 对应的应用。

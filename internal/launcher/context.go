@@ -15,6 +15,10 @@ const (
 	ContextOpenLocation ContextAction = "open-location"
 	// ContextPinHome 把应用固定到主页，等价于添加书签。
 	ContextPinHome ContextAction = "pin-home"
+	// ContextMoveUp 把主页固定书签上移一格。
+	ContextMoveUp ContextAction = "move-up"
+	// ContextMoveDown 把主页固定书签下移一格。
+	ContextMoveDown ContextAction = "move-down"
 	// ContextCopy 把剪贴板历史条目复制回系统剪贴板。
 	ContextCopy ContextAction = "copy"
 	// ContextDelete 从剪贴板历史删除条目。

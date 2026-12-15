@@ -100,6 +100,38 @@
 	"@addBookmark": {
 		"description": "ContentPane 的动作项：把当前搜索目标保存为书签。"
 	},
+	"bookmarkName": "名称",
+	"@bookmarkName": {
+		"description": "添加书签表单：名称标签。"
+	},
+	"bookmarkAddress": "地址",
+	"@bookmarkAddress": {
+		"description": "添加书签表单：地址标签。"
+	},
+	"bookmarkAddressHint": "支持网址或本地路径，例如 https://example.com 或 C:\\path\\to\\file",
+	"@bookmarkAddressHint": {
+		"description": "添加书签表单：地址输入说明。"
+	},
+	"bookmarkNameRequired": "请输入名称",
+	"@bookmarkNameRequired": {
+		"description": "添加书签表单：名称为空时的错误。"
+	},
+	"bookmarkAddressRequired": "请输入地址",
+	"@bookmarkAddressRequired": {
+		"description": "添加书签表单：地址为空时的错误。"
+	},
+	"bookmarkAddressInvalid": "请输入有效的网址或文件路径",
+	"@bookmarkAddressInvalid": {
+		"description": "添加书签表单：地址格式无效时的错误。"
+	},
+	"bookmarkDuplicate": "该书签已存在",
+	"@bookmarkDuplicate": {
+		"description": "添加书签表单：地址重复时的错误。"
+	},
+	"bookmarkSaveFailed": "保存书签失败",
+	"@bookmarkSaveFailed": {
+		"description": "添加书签表单：写入书签文件失败时的错误。"
+	},
 	"bookmarks": "书签",
 	"@bookmarks": {
 		"description": "ContentPane 的动作项：打开书签列表。"
@@ -135,6 +167,14 @@
 	"contextPinHome": "固定到主页",
 	"@contextPinHome": {
 		"description": "右键菜单：把应用固定到主页。"
+	},
+	"contextMoveUp": "上移",
+	"@contextMoveUp": {
+		"description": "右键菜单：把主页固定书签上移。"
+	},
+	"contextMoveDown": "下移",
+	"@contextMoveDown": {
+		"description": "右键菜单：把主页固定书签下移。"
 	},
 	"contextCopy": "复制",
 	"@contextCopy": {

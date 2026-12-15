@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 )
 
 // 匹配层级，数值越小越靠前。字段权重会加到层级上。
@@ -41,10 +40,18 @@ type Document[T comparable] struct {
 	Fields []Field
 }
 
-// Match 是搜索结果：Key 指向原文档，Score 越小越靠前。
+// Range 是原文中一段匹配字符的范围，单位为 rune 下标，左闭右开。
+type Range struct {
+	Start int
+	End   int
+}
+
+// Match 是搜索结果：Key 指向原文档，Score 越小越靠前，Ranges 是最佳
+// 字段里的命中范围。
 type Match[T comparable] struct {
-	Key   T
-	Score int
+	Key    T
+	Score  int
+	Ranges []Range
 }
 
 // Index 是构建完成后只读的搜索索引。
@@ -58,20 +65,12 @@ type entry[T comparable] struct {
 }
 
 type fieldIndex struct {
+	text    string
 	lower   string
 	compact string
 	words   []string
 	forms   []form
 	weight  int
-}
-
-// form 是一份拼音形式，包含全拼、逐字首字母和逐词首字母。
-type form struct {
-	full         string
-	initials     string
-	wordInitials string
-	// secondary 表示这份形式只来自多音字的非默认读音。
-	secondary bool
 }
 
 // New 为文档构建索引。Field.Text 为空的字段会被忽略；没有有效字段的
@@ -107,18 +106,20 @@ func (index *Index[T]) Search(query string) []Match[T] {
 	matches := make([]Match[T], 0, 16)
 	for _, entry := range index.entries {
 		best := -1
+		var ranges []Range
 		for _, field := range entry.fields {
-			score, ok := field.score(q, qc, tokens)
+			score, fieldRanges, ok := field.match(q, qc, tokens)
 			if !ok {
 				continue
 			}
 			score += field.weight
 			if best < 0 || score < best {
 				best = score
+				ranges = fieldRanges
 			}
 		}
 		if best >= 0 {
-			matches = append(matches, Match[T]{Key: entry.key, Score: best})
+			matches = append(matches, Match[T]{Key: entry.key, Score: best, Ranges: ranges})
 		}
 	}
 	if len(matches) == 0 {
@@ -133,6 +134,7 @@ func (index *Index[T]) Search(query string) []Match[T] {
 func newField(field Field) fieldIndex {
 	lower := strings.ToLower(field.Text)
 	index := fieldIndex{
+		text:    field.Text,
 		lower:   lower,
 		compact: compact(lower),
 		words:   splitWords(lower),
@@ -142,90 +144,6 @@ func newField(field Field) fieldIndex {
 		index.forms = buildForms(field.Text)
 	}
 	return index
-}
-
-// score 返回字段的匹配层级。调用方负责叠加字段权重。
-func (field fieldIndex) score(q, qc string, tokens []string) (int, bool) {
-	// 原文和拼音形式的精确匹配优先于任何前缀。
-	if q == field.lower || qc == field.compact {
-		return tierExact, true
-	}
-	if score, ok := field.formScore(tierExact, func(form form) bool {
-		return qc == form.full || qc == form.initials || qc == form.wordInitials
-	}); ok {
-		return score, true
-	}
-
-	if strings.HasPrefix(field.lower, q) || strings.HasPrefix(field.compact, qc) {
-		return tierOriginalPrefix, true
-	}
-	if score, ok := field.formScore(tierPinyinPrefix, func(form form) bool {
-		return form.full != "" && strings.HasPrefix(form.full, qc)
-	}); ok {
-		return score, true
-	}
-	if score, ok := field.formScore(tierInitialsPrefix, func(form form) bool {
-		return strings.HasPrefix(form.initials, qc) || strings.HasPrefix(form.wordInitials, qc)
-	}); ok {
-		return score, true
-	}
-
-	// 多词查询按顺序匹配拉丁词首，例如 "vs code"。
-	if len(tokens) >= 2 && matchWords(tokens, field.words) {
-		return tierWordPrefix, true
-	}
-
-	if strings.Contains(field.lower, q) || strings.Contains(field.compact, qc) {
-		return tierOriginalContains, true
-	}
-	// 单字符拼音包含会命中太多条目，只在查询至少两个字符时启用。
-	// 包含匹配只看默认读音：多音字的异读常把无关的字读成目标音，例如
-	// “相机”的“相”可读 xiang，却也可能被读成 xiangwei，“we”不应命中它。
-	if utf8.RuneCountInString(qc) >= 2 {
-		if score, ok := field.primaryFormScore(tierPinyinContains, func(form form) bool {
-			return form.full != "" && strings.Contains(form.full, qc)
-		}); ok {
-			return score, true
-		}
-		if score, ok := field.primaryFormScore(tierInitialsContains, func(form form) bool {
-			return strings.Contains(form.initials, qc) || strings.Contains(form.wordInitials, qc)
-		}); ok {
-			return score, true
-		}
-	}
-	return 0, false
-}
-
-// formScore 返回满足条件的最低层级，非默认读音加惩罚。
-func (field fieldIndex) formScore(base int, match func(form) bool) (int, bool) {
-	best := -1
-	for _, form := range field.forms {
-		if !match(form) {
-			continue
-		}
-		score := base
-		if form.secondary {
-			score += secondaryPenalty
-		}
-		if best < 0 || score < best {
-			best = score
-		}
-	}
-	return best, best >= 0
-}
-
-// primaryFormScore 只匹配默认读音。用于“包含”匹配，异读的子串太容易
-// 把无关条目带进来；异读仍参与精确和前缀匹配。
-func (field fieldIndex) primaryFormScore(base int, match func(form form) bool) (int, bool) {
-	for _, form := range field.forms {
-		if form.secondary {
-			continue
-		}
-		if match(form) {
-			return base, true
-		}
-	}
-	return 0, false
 }
 
 // matchWords 要求 tokens 按顺序匹配 words：每个 token 可以是单词前缀，

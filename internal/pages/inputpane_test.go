@@ -16,7 +16,7 @@ func TestEscape(t *testing.T) {
 	engine := ui.NewSignal(launcher.DefaultSearchEngineId)
 	engines := ui.NewSignalFunc(launcher.BuiltinSearchEngines(), launcher.SearchEnginesEqual)
 	exits := 0
-	pane := NewInputPane(query, mode, engine, engines, ui.NewSignal(false), nil, nil, nil, func() { exits++ })
+	pane := NewInputPane(query, mode, engine, engines, ui.NewSignal(false), ui.NewSignal(false), nil, nil, nil, nil, func() { exits++ })
 	tt := ui.NewTester(func() { pane.View() }, 480, 240)
 	defer tt.Close()
 	tt.SetLocale("zh-Hans")
@@ -58,7 +58,7 @@ func TestClear(t *testing.T) {
 	mode := ui.NewSignal(launcher.DefaultMode)
 	engine := ui.NewSignal(launcher.DefaultSearchEngineId)
 	engines := ui.NewSignalFunc(launcher.BuiltinSearchEngines(), launcher.SearchEnginesEqual)
-	pane := NewInputPane(query, mode, engine, engines, ui.NewSignal(false), nil, nil, nil, nil)
+	pane := NewInputPane(query, mode, engine, engines, ui.NewSignal(false), ui.NewSignal(false), nil, nil, nil, nil, nil)
 	tt := ui.NewTester(func() { pane.View() }, 480, 240)
 	defer tt.Close()
 	tt.SetLocale("zh-Hans")

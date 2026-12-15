@@ -57,11 +57,11 @@ func TestSearchAppsModesAndEmpty(t *testing.T) {
 	catalog.Apps.Set(installed)
 	catalog.index, catalog.appsByID = buildIndex(installed)
 
-	if got := catalog.Search("", launcher.ModeApps); got != nil {
-		t.Fatalf("empty query = %+v", got)
-	}
-	if got := catalog.Search("  ", launcher.ModeApps); got != nil {
-		t.Fatalf("blank query = %+v", got)
+	for _, query := range []string{"", "  "} {
+		got := catalog.Search(query, launcher.ModeApps)
+		if len(got) != 1 || got[0].Id != "app:wechat" {
+			t.Fatalf("empty query %q = %+v, want all apps", query, got)
+		}
 	}
 	if got := catalog.Search("weix", launcher.ModeWeb); got != nil {
 		t.Fatalf("web mode = %+v", got)

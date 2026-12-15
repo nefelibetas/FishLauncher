@@ -60,7 +60,7 @@ func (store *Store) Find(id string) (Bookmark, bool) {
 }
 
 // Add 添加或更新同名地址的书签并立即落盘。added 表示是否新增了条目。
-func (store *Store) Add(name, address string) (Bookmark, bool, error) {
+func (store *Store) Add(name, address, iconKey string) (Bookmark, bool, error) {
 	name = strings.TrimSpace(name)
 	address = strings.TrimSpace(address)
 	if name == "" || address == "" {
@@ -70,8 +70,9 @@ func (store *Store) Add(name, address string) (Bookmark, bool, error) {
 	defer store.mu.Unlock()
 	for i := range store.items {
 		if strings.EqualFold(strings.TrimSpace(store.items[i].Address), address) {
-			if store.items[i].Name != name {
+			if store.items[i].Name != name || store.items[i].IconKey != iconKey {
 				store.items[i].Name = name
+				store.items[i].IconKey = iconKey
 				if err := store.saveLocked(); err != nil {
 					return Bookmark{}, false, err
 				}
@@ -83,6 +84,7 @@ func (store *Store) Add(name, address string) (Bookmark, bool, error) {
 		ID:      bookmarkID(address),
 		Name:    name,
 		Address: address,
+		IconKey: iconKey,
 	}
 	store.items = append(store.items, item)
 	if err := store.saveLocked(); err != nil {
@@ -90,6 +92,56 @@ func (store *Store) Add(name, address string) (Bookmark, bool, error) {
 		return Bookmark{}, false, err
 	}
 	return item, true, nil
+}
+
+// Move 把书签相对当前位置移动 delta 格（-1 上移、+1 下移），并落盘。
+// 越界（例如最后一个书签继续下移）时不改变顺序。
+func (store *Store) Move(id string, delta int) (bool, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	from := -1
+	for i := range store.items {
+		if store.items[i].ID == id {
+			from = i
+			break
+		}
+	}
+	if from < 0 {
+		return false, nil
+	}
+	to := from + delta
+	if to < 0 || to >= len(store.items) || to == from {
+		return false, nil
+	}
+	store.items[from], store.items[to] = store.items[to], store.items[from]
+	if err := store.saveLocked(); err != nil {
+		store.items[from], store.items[to] = store.items[to], store.items[from]
+		return false, err
+	}
+	return true, nil
+}
+
+// Remove 删除指定书签并立即落盘。
+func (store *Store) Remove(id string) (bool, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	index := -1
+	for i := range store.items {
+		if store.items[i].ID == id {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return false, nil
+	}
+	removed := store.items[index]
+	store.items = append(store.items[:index], store.items[index+1:]...)
+	if err := store.saveLocked(); err != nil {
+		store.items = append(store.items[:index], append([]Bookmark{removed}, store.items[index:]...)...)
+		return false, err
+	}
+	return true, nil
 }
 
 // bookmarkID 由地址生成稳定 ID，同一目标重复固定时得到相同标识。

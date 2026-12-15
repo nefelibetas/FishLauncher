@@ -35,21 +35,22 @@ const (
 
 // FishLauncher 持有启动器的窗口、托盘、共享信号和两个页面。
 type FishLauncher struct {
-	inputPane     *pages.InputPane
-	contentPane   *pages.ContentPane
-	addEngineForm *pages.AddEngineForm
+	inputPane       *pages.InputPane
+	contentPane     *pages.ContentPane
+	addEngineForm   *pages.AddEngineForm
+	addBookmarkForm *pages.AddBookmarkForm
 	// 共享搜索状态
-	// SearchMode为默认，Query为空字符串 -> ContentPane显示渲染Actions
+	// DefaultMode（根页面）+ Query 为空 -> ContentPane 显示动作项
 	//
-	// SearchMode为默认，Query非空字符串 -> ContentPane显示默认SearchMode的搜索结果
+	// DefaultMode + Query 非空 -> 沿用应用搜索，显示应用结果
 	//
-	// SearchMode非默认，Query为空字符串 -> InputPane需要增加对应搜索图标以及合理控件，ContentPane显示空态
+	// ModeApps + Query 为空 -> 显示全部应用，可直接选择
 	//
-	// SearchMode非默认，Query非空字符串 -> InputPane同上，ContentPane显示搜索结果
+	// 其余模式 + Query 为空 -> ContentPane 显示对应模式空态；Query 非空 -> 结果
 	Query      *ui.Signal[string]
 	SearchMode *ui.Signal[launcher.SearchMode]
-	// 默认搜索状态 + Query空字符串 时 ContentPane 显示的动作项：除默认模式外
-	// 的搜索模式、添加书签，以及 Windows 上的系统动作。
+	// 根页面且 Query 为空时 ContentPane 显示的动作项：全部搜索模式（含应用
+	// 搜索）、添加书签、固定到主页的书签，以及 Windows 上的系统动作。
 	Actions *ui.Signal[[]launcher.ContentItem]
 	// 搜索结果
 	Results *ui.Signal[[]launcher.ContentItem]
@@ -71,6 +72,8 @@ type FishLauncher struct {
 	Engines *ui.Signal[[]launcher.SearchEngine]
 	// 是否正在显示添加搜索引擎表单
 	AddingEngine *ui.Signal[bool]
+	// 是否正在显示添加书签表单
+	AddingBookmark *ui.Signal[bool]
 	// 剪贴板历史只保存在内存中，最新的条目在切片最前面。
 	Clipboard *clipboard.History
 	// ClipboardEntries 是 Clipboard 的界面镜像信号，供内容区过滤和预览。
@@ -106,6 +109,7 @@ func NewLauncher() *FishLauncher {
 	engines = append(engines, loadCustomEngines()...)
 	engineSignal := ui.NewSignalFunc(engines, launcher.SearchEnginesEqual)
 	adding := ui.NewSignal(false)
+	addingBookmark := ui.NewSignal(false)
 	filterOptions := loadFileFilterOptions()
 	fileLimit := ui.NewSignal(files.PageSize)
 	fileHasMore := ui.NewSignal(false)
@@ -120,6 +124,7 @@ func NewLauncher() *FishLauncher {
 		SearchEngine:     searchEngine,
 		Engines:          engineSignal,
 		AddingEngine:     adding,
+		AddingBookmark:   addingBookmark,
 		fileLimit:        fileLimit,
 		fileHasMore:      fileHasMore,
 		Clipboard:        clipboardHistory,
@@ -135,11 +140,13 @@ func NewLauncher() *FishLauncher {
 	launcher.Files = files.NewCatalog(func(fn func()) { launcher.Panel.Update(fn) }, filterOptions)
 	launcher.Bookmarks = bookmarks.Open(bookmarksFile())
 	launcher.addEngineForm = pages.NewAddEngineForm(launcher.addSearchEngine, launcher.cancelAddEngine)
+	launcher.addBookmarkForm = pages.NewAddBookmarkForm(launcher.addBookmark, launcher.cancelAddBookmark)
 	launcher.contentPane = pages.NewContentPane(
 		query, searchMode, searchEngine, engineSignal, actions, results, selected,
 		launcher.Apps.Loading, launcher.Files.Loading, launcher.Files.Error,
 		fileHasMore, launcher.loadMoreFiles,
 		adding, launcher.addEngineForm,
+		addingBookmark, launcher.addBookmarkForm,
 		clipboardEntries,
 		launcher.activateItem, launcher.handleContextAction, launcher.Apps.Icon,
 		func() {
@@ -149,8 +156,8 @@ func NewLauncher() *FishLauncher {
 		},
 	)
 	launcher.inputPane = pages.NewInputPane(
-		query, searchMode, searchEngine, engineSignal, adding,
-		launcher.openAddEngine, launcher.cancelAddEngine,
+		query, searchMode, searchEngine, engineSignal, adding, addingBookmark,
+		launcher.openAddEngine, launcher.cancelAddEngine, launcher.cancelAddBookmark,
 		launcher.activateSelected, launcher.hide,
 	)
 	return launcher
@@ -181,9 +188,9 @@ func buildActionItems() []launcher.ContentItem {
 	return launcher.ActionItems()
 }
 
-// watchResults 按搜索模式生成结果：默认模式查应用，网页模式按 Enter 直接
-// 打开浏览器，不在列表里生成建议行；剪贴板模式按查询过滤内存历史；其他
-// 模式暂未实现。
+// watchResults 按搜索模式生成结果：根页面输入查询或应用搜索模式查询应用
+// （应用搜索模式 Query 为空时返回全部应用）；网页模式按 Enter 直接打开
+// 浏览器；剪贴板模式按查询过滤内存历史；其余模式按各自数据源搜索。
 func (l *FishLauncher) watchResults() {
 	type state struct {
 		query          string
@@ -215,15 +222,20 @@ func (l *FishLauncher) watchResults() {
 			var items []launcher.ContentItem
 			switch s.mode {
 			case launcher.ModeApps:
-				items = l.Apps.Search(s.query, s.mode)
+				items = l.Apps.Search(s.query, launcher.ModeApps)
+			case launcher.DefaultMode:
+				// 根页面直接输入关键词时仍按应用搜索，保留原来的快捷搜索习惯。
+				if s.query != "" {
+					items = l.Apps.Search(s.query, launcher.ModeApps)
+				}
 			case launcher.ModeFiles:
 				limit := max(s.filesLimit, files.PageSize)
 				results, hasMore := l.Files.SearchLimit(s.query, limit)
-				items = fileContentItems(results)
+				items = fileContentItems(results, s.query)
 				l.fileHasMore.Set(hasMore)
 			case launcher.ModeClipboard:
 				entries := clipboard.Filter(l.ClipboardEntries.Peek(), s.query)
-				items = clipboardContentItems(entries)
+				items = clipboardContentItems(entries, s.query)
 			}
 			if s.mode != launcher.ModeFiles {
 				l.fileHasMore.Set(false)
@@ -290,13 +302,14 @@ func clipboardEntriesEqual(a, b []clipboard.Entry) bool {
 }
 
 // fileContentItems 把文件搜索结果转换成列表行；文件图标按完整路径懒加载。
-func fileContentItems(results []files.Result) []launcher.ContentItem {
+func fileContentItems(results []files.Result, query string) []launcher.ContentItem {
 	items := make([]launcher.ContentItem, 0, len(results))
 	for _, result := range results {
 		items = append(items, launcher.ContentItem{
 			Id:         launcher.FileId(result.Path),
 			IconKey:    result.Path,
 			Name:       result.Name,
+			Highlights: launcher.LiteralHighlights(result.Name, query),
 			Path:       result.Path,
 			Size:       result.Size,
 			LatestTime: result.MTime,
@@ -306,14 +319,16 @@ func fileContentItems(results []files.Result) []launcher.ContentItem {
 }
 
 // clipboardContentItems 把剪贴板历史转换成左侧列表行。
-func clipboardContentItems(entries []clipboard.Entry) []launcher.ContentItem {
+func clipboardContentItems(entries []clipboard.Entry, query string) []launcher.ContentItem {
 	items := make([]launcher.ContentItem, 0, len(entries))
 	for _, entry := range entries {
+		name := clipboardItemName(entry)
 		items = append(items, launcher.ContentItem{
 			Id:         launcher.ClipboardId(entry.ID),
 			Icon:       clipboardItemIcon(entry.Kind),
 			IconColor:  clipboardItemColor(entry.Kind),
-			Name:       clipboardItemName(entry),
+			Name:       name,
+			Highlights: launcher.LiteralHighlights(name, query),
 			Size:       -1,
 			LatestTime: entry.CapturedAt,
 		})
@@ -433,20 +448,33 @@ func (launcher *FishLauncher) clearQuery() {
 // 会留到下次唤起才播放。这里先禁用动画，让这些变化直接落到根状态，
 // 下次打开就是干净的空查询页面。
 func (l *FishLauncher) resetToRoot() {
-	context := ui.Current()
-	context.DisableAnimations()
-	l.clearQuery()
-	l.SearchMode.Set(launcher.DefaultMode)
-	// 先把信号变化应用到界面，再同步重绘一帧并隐藏：这样窗口表面保存的
-	// 已经是根状态，下次唤起不会先闪出旧画面或补播过渡。
-	ui.Flush()
+	l.clearToRoot()
 	if l.Panel != nil {
 		repaintWindow(l.Panel.NativeHandle())
 	}
 	l.hide()
 	// 若同步重绘没有走完整帧（例如 GPU 延迟），保留 instant 让下一次
 	// 显示的第一帧也直接落到根状态。
+	ui.Current().DisableAnimations()
+}
+
+// returnToRoot 清空查询并回到默认页面，但保持面板打开；用于固定在主页
+// 等不应关闭启动器的操作。
+func (l *FishLauncher) returnToRoot() {
+	l.clearToRoot()
+	if l.inputPane != nil {
+		l.inputPane.Focus()
+	}
+}
+
+// clearToRoot 禁用动画后清空查询、切回默认模式，并立即应用这一帧。
+func (l *FishLauncher) clearToRoot() {
+	context := ui.Current()
 	context.DisableAnimations()
+	l.clearQuery()
+	l.SearchMode.Set(launcher.DefaultMode)
+	// 先把信号变化应用到界面，避免清空输入和退回默认模式留下过渡。
+	ui.Flush()
 }
 
 // Toggle 切换面板的显示状态，供全局快捷键和托盘使用。
@@ -555,6 +583,10 @@ func (l *FishLauncher) activateItem(item launcher.ContentItem) {
 			l.SearchMode.Set(mode)
 			return
 		}
+	}
+	if item.Id == launcher.ActionAddBookmark {
+		l.openAddBookmark()
+		return
 	}
 	// 主页书签：地址可能是网址、文件路径或 shell:AppsFolder 项。
 	if strings.HasPrefix(string(item.Id), "bookmark:") {

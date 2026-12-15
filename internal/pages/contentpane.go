@@ -37,6 +37,8 @@ type ContentPane struct {
 	loadMore         func()
 	adding           *ui.Signal[bool]
 	addEngine        *AddEngineForm
+	addingBookmark   *ui.Signal[bool]
+	addBookmark      *AddBookmarkForm
 	clipboardEntries *ui.Signal[[]clipboard.Entry]
 	preview          *clipboardPreview
 	// deleteOpen 控制删除剪贴板条目的确认对话框；pendingDelete 保存待删除项。
@@ -57,9 +59,9 @@ type ContentPane struct {
 }
 
 // NewContentPane 连接 app 创建并持有的信号：query、searchMode、searchEngine、
-// engines、actions、results、loading、filesLoading、filesError、adding 由 app
-// 写，selected 由键盘导航写入；activate、contextAction 和 icon 由 app 提供，
-// addEngine 是添加引擎表单。
+// engines、actions、results、loading、filesLoading、filesError、adding 和
+// addingBookmark 由 app 写，selected 由键盘导航写入；activate、contextAction
+// 和 icon 由 app 提供，addEngine、addBookmark 分别是添加引擎和书签表单。
 func NewContentPane(
 	query *ui.Signal[string],
 	searchMode *ui.Signal[launcher.SearchMode],
@@ -75,6 +77,8 @@ func NewContentPane(
 	loadMore func(),
 	adding *ui.Signal[bool],
 	addEngine *AddEngineForm,
+	addingBookmark *ui.Signal[bool],
+	addBookmark *AddBookmarkForm,
 	clipboardEntries *ui.Signal[[]clipboard.Entry],
 	activate func(launcher.ContentItem),
 	contextAction func(launcher.ContextAction, launcher.ContentItem),
@@ -96,6 +100,8 @@ func NewContentPane(
 		loadMore:         loadMore,
 		adding:           adding,
 		addEngine:        addEngine,
+		addingBookmark:   addingBookmark,
+		addBookmark:      addBookmark,
 		clipboardEntries: clipboardEntries,
 		preview:          newClipboardPreview(clipboardEntries, selected),
 		deleteOpen:       ui.NewSignal(false),
@@ -113,6 +119,16 @@ func NewContentPane(
 func (contentPane *ContentPane) View() ui.Element {
 	ui.Shortcut(0, ui.KeyDown, func() { contentPane.moveSelection(1) })
 	ui.Shortcut(0, ui.KeyUp, func() { contentPane.moveSelection(-1) })
+	// 文件结果行带路径，比其他列表行高；切换模式时同步固定行高，避免
+	// 虚拟列表在滚动时因行高估算变化重新测量而跳动或重复挂载行。
+	ui.Watch(
+		func() launcher.SearchMode { return contentPane.searchMode.Get() },
+		func(_, _ launcher.SearchMode) {
+			if contentPane.list != nil && contentPane.list.Valid() {
+				contentPane.list.RowHeight(contentPane.dataRowHeight(contentPane.searchMode.Peek()))
+			}
+		},
+	)
 	// 查询、模式或结果页变化后解除加载锁，允许下一次接近底部时继续加载。
 	type pageState struct {
 		query string
@@ -158,6 +174,14 @@ func (contentPane *ContentPane) View() ui.Element {
 			}
 		},
 	)
+	ui.Watch(
+		func() bool { return contentPane.bookmarkFormShown() },
+		func(on, _ bool) {
+			if on && contentPane.addBookmark != nil {
+				contentPane.addBookmark.Reset()
+			}
+		},
+	)
 	contentPane.deleteConfirmDialog()
 	return ui.Column().Style(design.Content).Children(func() {
 		ui.Show(contentPane.isClipboardMode, func() {
@@ -166,7 +190,10 @@ func (contentPane *ContentPane) View() ui.Element {
 			ui.Show(contentPane.addingShown, func() {
 				contentPane.addEngine.View()
 			})
-			ui.Show(func() bool { return !contentPane.addingShown() }, func() {
+			ui.Show(func() bool { return !contentPane.addingShown() && contentPane.bookmarkFormShown() }, func() {
+				contentPane.addBookmark.View()
+			})
+			ui.Show(func() bool { return !contentPane.addingShown() && !contentPane.bookmarkFormShown() }, func() {
 				// 有结果时只构建列表；空态用一个居中的图标加文本填满内容区。
 				ui.Show(contentPane.emptyStateShown, func() {
 					contentPane.emptyStateView()
@@ -206,10 +233,20 @@ func (contentPane *ContentPane) newList(row func(launcher.ContentItem, ui.ListRo
 		// 它会把 design.Row 丢掉，行方向等布局属性一起丢失。
 		SelectionColor(design.RowSelected).
 		RowStyle(design.Row).
+		RowHeight(contentPane.dataRowHeight(contentPane.searchMode.Peek())).
 		Style(style.Grow(1), style.Gap(design.SpaceXS))
 	// 内容超出时一直显示滚动条，方便看出当前浏览位置。
 	contentPane.list.KeepScrollbars(true)
 	return contentPane.list
+}
+
+// dataRowHeight 返回当前列表使用的固定行高。应用、动作和剪贴板行只有
+// 一行文本；文件结果额外显示路径，需要更高的固定行高。
+func (contentPane *ContentPane) dataRowHeight(mode launcher.SearchMode) float32 {
+	if mode == launcher.ModeFiles {
+		return design.RowFileHeight
+	}
+	return design.RowMinHeight
 }
 
 // watchLoadMore 在虚拟列表滚到末尾且还有更多文件结果时加载下一页。
@@ -267,20 +304,29 @@ func (contentPane *ContentPane) addingShown() bool {
 	return contentPane.adding != nil && contentPane.adding.Get() && contentPane.addEngine != nil
 }
 
-// actionsShown 报告是否展示动作项：默认模式且 Query 为空。
+// bookmarkFormShown 报告是否展示添加书签表单。
+func (contentPane *ContentPane) bookmarkFormShown() bool {
+	return contentPane.addingBookmark != nil && contentPane.addingBookmark.Get() && contentPane.addBookmark != nil
+}
+
+// actionsShown 报告是否展示动作项：根页面（DefaultMode）且 Query 为空。
 func (contentPane *ContentPane) actionsShown() bool {
 	return contentPane.query.Get() == "" && contentPane.searchMode.Get() == launcher.DefaultMode
 }
 
-// visibleItems 返回当前展示的条目：默认模式且 Query 为空时显示动作项，
-// 剪贴板模式始终显示历史（按查询过滤）；其余非默认模式且 Query 为空时
-// 返回 nil（空态）。
+// visibleItems 返回当前展示的条目：根页面 Query 为空时显示动作项；
+// 应用搜索和剪贴板模式始终显示结果（应用搜索 Query 为空时为全部应用）；
+// 其余模式 Query 为空时返回 nil（空态）。
 func (contentPane *ContentPane) visibleItems() []launcher.ContentItem {
-	if contentPane.isClipboardMode() {
+	mode := contentPane.searchMode.Get()
+	if mode == launcher.ModeClipboard || mode == launcher.ModeApps {
 		return contentPane.results.Get()
 	}
-	if contentPane.actionsShown() {
-		return contentPane.actions.Get()
+	if mode == launcher.DefaultMode {
+		if contentPane.query.Get() == "" {
+			return contentPane.actions.Get()
+		}
+		return contentPane.results.Get()
 	}
 	if contentPane.query.Get() != "" {
 		return contentPane.results.Get()
@@ -293,13 +339,15 @@ func (contentPane *ContentPane) isClipboardMode() bool {
 	return contentPane.searchMode.Get() == launcher.ModeClipboard
 }
 
-// loadingApps 报告是否正在加载应用结果。只有默认模式、Query 非空时显示，
-// 因为动作项不依赖应用列表。
+// loadingApps 报告是否正在加载应用结果：应用搜索模式，或根页面已有查询
+// 时显示；动作项本身不依赖应用列表。
 func (contentPane *ContentPane) loadingApps() bool {
-	return contentPane.loading.Get() &&
-		contentPane.searchMode.Get() == launcher.DefaultMode &&
-		contentPane.query.Get() != "" &&
-		len(contentPane.results.Get()) == 0
+	if !contentPane.loading.Get() || len(contentPane.results.Get()) != 0 {
+		return false
+	}
+	mode := contentPane.searchMode.Get()
+	return mode == launcher.ModeApps ||
+		(mode == launcher.DefaultMode && contentPane.query.Get() != "")
 }
 
 // loadingFiles 报告文件索引是否仍在构建，此时文件模式显示索引提示。
@@ -368,6 +416,9 @@ func (contentPane *ContentPane) emptyText() string {
 		if contentPane.isClipboardMode() {
 			return locales.ClipboardEmpty()
 		}
+		if contentPane.searchMode.Get() == launcher.ModeApps {
+			return locales.NoResults()
+		}
 		return locales.TypeToSearch()
 	default:
 		return locales.NoResults()
@@ -424,7 +475,11 @@ func (contentPane *ContentPane) rowContent(contentItem launcher.ContentItem, row
 	contentPane.attachContextMenu(contentItem, row)
 	contentPane.rowIcon(contentItem)
 	ui.Column().Style(design.RowBody).Children(func() {
-		ui.Text(contentItem.Name).Style(design.RowTitle)
+		if len(contentItem.Highlights) > 0 {
+			ui.Spans(highlightSpans(contentItem.Name, contentItem.Highlights)).Style(design.RowTitle)
+		} else {
+			ui.Text(contentItem.Name).Style(design.RowTitle)
+		}
 		if path := strings.TrimSpace(contentItem.Path); path != "" {
 			ui.Text(path).Style(design.RowDetail)
 		}

@@ -113,31 +113,31 @@ var (
 		style.NoShrink(true),
 	)
 
-	// AddEngine 是添加搜索引擎表单的外层：直接平铺在内容区，不套卡片。
-	AddEngine = style.Of(
+	// Form 是添加表单的外层：直接平铺在内容区，不套卡片。
+	Form = style.Of(
 		style.Width(style.Fill),
 		style.Grow(1),
 		style.Padding(SpaceLG, SpaceXL),
 	)
-	// AddEngineCard 是表单内容的列，只负责间距和对齐。
-	AddEngineCard = style.Of(
+	// FormBody 是表单内容的列，只负责间距和对齐。
+	FormBody = style.Of(
 		style.Direction(style.Vertical),
 		style.Width(style.Fill),
 		style.Grow(1),
 		style.Gap(SpaceMD),
 	)
-	// AddEngineTitle 是表单标题。
-	AddEngineTitle = style.Of(
+	// FormTitle 是表单标题。
+	FormTitle = style.Of(
 		style.FontSize(FontTitle),
 		style.TextColor(Text),
 	)
-	// AddEngineHint 是表单字段的辅助说明。
-	AddEngineHint = style.Of(
+	// FormHint 是表单字段的辅助说明。
+	FormHint = style.Of(
 		style.FontSize(FontCaption),
 		style.TextColor(TextMuted),
 	)
-	// AddEngineInput 是表单输入框。
-	AddEngineInput = style.Of(
+	// FormInput 是表单输入框。
+	FormInput = style.Of(
 		style.Width(style.Fill),
 		style.MinHeight(36),
 		style.Padding(SpaceSM, SpaceMD),
@@ -148,21 +148,21 @@ var (
 		style.Radius(RadiusSmall),
 		MotionColors,
 	)
-	// AddEngineError 是表单错误提示。
-	AddEngineError = style.Of(
+	// FormError 是表单错误提示。
+	FormError = style.Of(
 		style.FontSize(FontCaption),
 		style.TextColor(Danger),
 	)
-	// AddEngineActions 是表单按钮行，贴住内容区右下角。
-	AddEngineActions = style.Of(
+	// FormActions 是表单按钮行，贴住内容区右下角。
+	FormActions = style.Of(
 		style.Direction(style.Horizontal),
 		style.Width(style.Fill),
 		style.Justify(style.End),
 		style.Gap(SpaceSM),
 		style.PaddingTop(SpaceSM),
 	)
-	// AddEngineSpacer 把按钮推到内容区底部。
-	AddEngineSpacer = style.Of(
+	// FormSpacer 把按钮推到内容区底部。
+	FormSpacer = style.Of(
 		style.Grow(1),
 		style.MinHeight(SpaceMD),
 	)
@@ -251,6 +251,11 @@ var (
 		style.FontSize(FontTitle),
 		style.TextColor(Text),
 		style.SingleLine(true),
+	)
+	// RowHighlight 是名称中命中搜索词的部分：加粗并跟随强调色。
+	RowHighlight = style.Of(
+		style.FontWeight(style.Bold),
+		style.TextColor(Accent),
 	)
 	// RowDetail 是列表行的路径等次要文本。
 	RowDetail = style.Of(

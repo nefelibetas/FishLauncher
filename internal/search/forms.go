@@ -19,10 +19,32 @@ const (
 )
 
 // unit 是索引构建时的一段选择：汉字/词组给出音节序列，拉丁词给出整词。
+// start/end 是它在原文中的 rune 下标范围，用于把拼音命中映射回原文。
 type unit struct {
 	kind         unitKind
+	start, end   int
 	alternatives [][]string
 	primary      []bool
+}
+
+// formSegment 把一份拼音形式中的一段字节范围映射回原文 rune 范围。
+type formSegment struct {
+	runeStart, runeEnd         int
+	fullStart, fullEnd         int
+	initialsStart, initialsEnd int
+	wordStart, wordEnd         int
+}
+
+// form 是一份拼音形式，包含全拼、逐字首字母和逐词首字母。
+type form struct {
+	full         string
+	initials     string
+	wordInitials string
+	// secondary 表示这份形式只来自多音字的非默认读音。
+	secondary bool
+	// segments 按原文顺序保存形式字符串到原文的映射；别名形式为空，
+	// 高亮时回退为整段文本。
+	segments []formSegment
 }
 
 // buildForms 把文本转成拼音形式。词组优先使用短语修正表，查不到时逐字
@@ -34,7 +56,7 @@ func buildForms(text string) []form {
 	}
 	forms := make([]form, 0, maxForms)
 	seen := make(map[string]int, maxForms)
-	addForm := func(full, initials, wordInitials string, secondary bool) {
+	addForm := func(full, initials, wordInitials string, secondary bool, segments []formSegment) {
 		if len(forms) >= maxForms || (full == "" && initials == "" && wordInitials == "") {
 			return
 		}
@@ -43,6 +65,7 @@ func buildForms(text string) []form {
 			// 同一形式既是默认读音又是异读时，保留默认属性。
 			if forms[index].secondary && !secondary {
 				forms[index].secondary = false
+				forms[index].segments = segments
 			}
 			return
 		}
@@ -52,43 +75,93 @@ func buildForms(text string) []form {
 			initials:     initials,
 			wordInitials: wordInitials,
 			secondary:    secondary,
+			segments:     segments,
 		})
 	}
-	var walk func(int, string, string, string, bool)
-	walk = func(i int, full, initials, wordInitials string, secondary bool) {
+	var walk func(int, string, string, string, []formSegment, bool)
+	walk = func(i int, full, initials, wordInitials string, segments []formSegment, secondary bool) {
 		if len(forms) >= maxForms {
 			return
 		}
 		if i == len(units) {
-			addForm(full, initials, wordInitials, secondary)
+			addForm(full, initials, wordInitials, secondary, segments)
 			return
 		}
 		current := units[i]
 		for j, alternative := range current.alternatives {
 			nextFull, nextInitials, nextWordInitials := full, initials, wordInitials
-			for _, syllable := range alternative {
-				nextFull += syllable
-				if current.kind == unitLatin {
-					// 拉丁词作为一个整体参与全拼和逐字首字母，逐词首字母只取
-					// 第一个字符。
-					nextInitials += syllable
-					nextWordInitials += firstRune(syllable)
-					continue
+			segs := make([]formSegment, len(segments), len(segments)+max(1, current.end-current.start))
+			copy(segs, segments)
+			switch current.kind {
+			case unitLatin:
+				word := alternative[0]
+				first := true
+				runeIndex := current.start
+				for offset, r := range word {
+					size := utf8.RuneLen(r)
+					chunk := word[offset : offset+size]
+					seg := formSegment{runeStart: runeIndex, runeEnd: runeIndex + 1}
+					seg.fullStart = len(nextFull)
+					nextFull += chunk
+					seg.fullEnd = len(nextFull)
+					seg.initialsStart = len(nextInitials)
+					nextInitials += chunk
+					seg.initialsEnd = len(nextInitials)
+					if first {
+						seg.wordStart = len(nextWordInitials)
+						nextWordInitials += firstRune(word)
+						seg.wordEnd = len(nextWordInitials)
+						first = false
+					}
+					segs = append(segs, seg)
+					runeIndex++
 				}
-				nextInitials += firstRune(syllable)
-				nextWordInitials += firstRune(syllable)
+			default:
+				if len(alternative) == current.end-current.start {
+					for k, syllable := range alternative {
+						seg := formSegment{runeStart: current.start + k, runeEnd: current.start + k + 1}
+						seg.fullStart = len(nextFull)
+						nextFull += syllable
+						seg.fullEnd = len(nextFull)
+						initial := firstRune(syllable)
+						seg.initialsStart = len(nextInitials)
+						nextInitials += initial
+						seg.initialsEnd = len(nextInitials)
+						seg.wordStart = len(nextWordInitials)
+						nextWordInitials += initial
+						seg.wordEnd = len(nextWordInitials)
+						segs = append(segs, seg)
+					}
+				} else {
+					var initials, wordInitials strings.Builder
+					for _, syllable := range alternative {
+						initials.WriteString(firstRune(syllable))
+						wordInitials.WriteString(firstRune(syllable))
+					}
+					seg := formSegment{runeStart: current.start, runeEnd: current.end}
+					seg.fullStart = len(nextFull)
+					nextFull += strings.Join(alternative, "")
+					seg.fullEnd = len(nextFull)
+					seg.initialsStart = len(nextInitials)
+					nextInitials += initials.String()
+					seg.initialsEnd = len(nextInitials)
+					seg.wordStart = len(nextWordInitials)
+					nextWordInitials += wordInitials.String()
+					seg.wordEnd = len(nextWordInitials)
+					segs = append(segs, seg)
+				}
 			}
-			walk(i+1, nextFull, nextInitials, nextWordInitials, secondary || !current.primary[j])
+			walk(i+1, nextFull, nextInitials, nextWordInitials, segs, secondary || !current.primary[j])
 			if len(forms) >= maxForms {
 				return
 			}
 		}
 	}
-	walk(0, "", "", "", false)
+	walk(0, "", "", "", nil, false)
 	// 多词拉丁名称追加“前几个词的首字母 + 后面词的全文”，例如
 	// Visual Studio Code 还可以用 vscode 命中。
 	for _, alias := range latinAliases(text) {
-		addForm(alias, alias, alias, false)
+		addForm(alias, alias, alias, false, nil)
 	}
 	return forms
 }
@@ -126,14 +199,19 @@ func parseUnits(text string) []unit {
 	runes := []rune(text)
 	units := make([]unit, 0, len(runes))
 	var latin strings.Builder
-	flushLatin := func() {
+	latinStart := -1
+	flushLatin := func(end int) {
 		if latin.Len() == 0 {
 			return
 		}
 		word := strings.ToLower(latin.String())
+		start := latinStart
 		latin.Reset()
+		latinStart = -1
 		units = append(units, unit{
 			kind:         unitLatin,
+			start:        start,
+			end:          end,
 			alternatives: [][]string{{word}},
 			primary:      []bool{true},
 		})
@@ -142,7 +220,7 @@ func parseUnits(text string) []unit {
 	for i := 0; i < len(runes); {
 		r := runes[i]
 		if unicode.Is(unicode.Han, r) {
-			flushLatin()
+			flushLatin(i)
 			if readings, length := lookupPhrase(runes, i); length > 0 {
 				alternatives := make([][]string, 0, len(readings))
 				for _, reading := range readings {
@@ -153,6 +231,8 @@ func parseUnits(text string) []unit {
 				if len(alternatives) > 0 {
 					units = append(units, unit{
 						kind:         unitSyllables,
+						start:        i,
+						end:          i + length,
 						alternatives: alternatives,
 						primary:      allPrimary(len(alternatives)),
 					})
@@ -169,6 +249,8 @@ func parseUnits(text string) []unit {
 			}
 			units = append(units, unit{
 				kind:         unitSyllables,
+				start:        i,
+				end:          i + 1,
 				alternatives: alternatives,
 				primary:      primary,
 			})
@@ -176,15 +258,18 @@ func parseUnits(text string) []unit {
 			continue
 		}
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			if latinStart < 0 {
+				latinStart = i
+			}
 			latin.WriteRune(unicode.ToLower(r))
 			i++
 			continue
 		}
 		// 空格、标点、符号只断开拉丁词，不进入拼音形式。
-		flushLatin()
+		flushLatin(i)
 		i++
 	}
-	flushLatin()
+	flushLatin(len(runes))
 	return units
 }
 

@@ -1,15 +1,17 @@
 package app
 
 import (
+	"errors"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"fishlauncher/internal/design"
 	"fishlauncher/internal/icons"
 	"fishlauncher/internal/launcher"
 	"fishlauncher/internal/shell"
+	"fishlauncher/locales"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
@@ -35,19 +37,84 @@ func (l *FishLauncher) refreshActionItems() {
 	}
 	combined := make([]launcher.ContentItem, 0, len(pinned)+len(items))
 	for _, bookmark := range pinned {
-		combined = append(combined, launcher.ContentItem{
-			Id:        launcher.BookmarkId(bookmark.ID),
-			Icon:      icons.Bookmark,
-			IconColor: design.Accent,
-			Name:      bookmark.Name,
-			Size:      -1,
-		})
+		entry := launcher.ContentItem{
+			Id:   launcher.BookmarkId(bookmark.ID),
+			Name: bookmark.Name,
+			Size: -1,
+		}
+		iconKey := bookmark.IconKey
+		if iconKey == "" && !isWebAddress(bookmark.Address) {
+			// 旧版书签没有保存 IconKey，用解析后的路径同样能读取应用图标。
+			iconKey = bookmark.Address
+		}
+		if iconKey != "" {
+			// 固定的应用复用应用图标缓存，加载前用应用占位图标。
+			entry.IconKey = iconKey
+		} else {
+			entry.Icon = icons.Bookmark
+		}
+		combined = append(combined, entry)
 	}
 	combined = append(combined, items...)
 	l.Actions.Set(combined)
 }
 
-// pinApp 把应用固定到主页：地址使用解析后的真实路径，名称使用应用名。
+// openAddBookmark 在主页显示添加书签表单；打开前先清空查询并回到主页。
+func (l *FishLauncher) openAddBookmark() {
+	l.SearchMode.Set(launcher.DefaultMode)
+	l.clearQuery()
+	l.AddingBookmark.Set(true)
+}
+
+// cancelAddBookmark 关闭添加书签表单并把焦点还给搜索框。
+func (l *FishLauncher) cancelAddBookmark() {
+	l.AddingBookmark.Set(false)
+	if l.inputPane != nil {
+		l.inputPane.Focus()
+	}
+}
+
+// addBookmark 校验并保存手动添加的书签，成功后刷新主页动作列表。
+func (l *FishLauncher) addBookmark(name, address string) error {
+	name = strings.TrimSpace(name)
+	address = strings.TrimSpace(address)
+	if name == "" {
+		return errors.New(locales.BookmarkNameRequired())
+	}
+	if address == "" {
+		return errors.New(locales.BookmarkAddressRequired())
+	}
+	if !validBookmarkAddress(address) {
+		return errors.New(locales.BookmarkAddressInvalid())
+	}
+	for _, bookmark := range l.Bookmarks.All() {
+		if strings.EqualFold(strings.TrimSpace(bookmark.Address), address) {
+			return errors.New(locales.BookmarkDuplicate())
+		}
+	}
+	if _, _, err := l.Bookmarks.Add(name, address, ""); err != nil {
+		log.Print("add bookmark: ", err)
+		return errors.New(locales.BookmarkSaveFailed())
+	}
+	l.refreshActionItems()
+	l.AddingBookmark.Set(false)
+	if l.inputPane != nil {
+		l.inputPane.Focus()
+	}
+	return nil
+}
+
+// validBookmarkAddress 接受 http(s) 网址或本地路径。
+func validBookmarkAddress(address string) bool {
+	if isWebAddress(address) {
+		parsed, err := url.Parse(address)
+		return err == nil && parsed.Host != ""
+	}
+	return !strings.Contains(address, "://")
+}
+
+// pinApp 把应用固定到主页：地址使用解析后的真实路径，名称使用应用名，
+// 并保存应用路径以便主页复用应用图标。
 func (l *FishLauncher) pinApp(item launcher.ContentItem) {
 	app, ok := l.Apps.App(item.Id)
 	if !ok {
@@ -57,11 +124,38 @@ func (l *FishLauncher) pinApp(item launcher.ContentItem) {
 	if address == "" {
 		address = app.Path
 	}
-	if _, _, err := l.Bookmarks.Add(app.Name, address); err != nil {
+	if _, _, err := l.Bookmarks.Add(app.Name, address, app.Path); err != nil {
 		log.Print("add bookmark: ", err)
 		return
 	}
 	l.refreshActionItems()
+}
+
+// moveBookmark 在固定书签之间上下移动；书签整体排在预设动作之上，
+// 因此不会移动到预设动作下面。
+func (l *FishLauncher) moveBookmark(item launcher.ContentItem, delta int) {
+	id := strings.TrimPrefix(string(item.Id), "bookmark:")
+	moved, err := l.Bookmarks.Move(id, delta)
+	if err != nil {
+		log.Print("move bookmark: ", err)
+		return
+	}
+	if moved {
+		l.refreshActionItems()
+	}
+}
+
+// deleteBookmark 删除主页固定书签并刷新动作列表。
+func (l *FishLauncher) deleteBookmark(item launcher.ContentItem) {
+	id := strings.TrimPrefix(string(item.Id), "bookmark:")
+	removed, err := l.Bookmarks.Remove(id)
+	if err != nil {
+		log.Print("delete bookmark: ", err)
+		return
+	}
+	if removed {
+		l.refreshActionItems()
+	}
 }
 
 // handleContextAction 执行搜索结果右键菜单中的操作，并按要求在每次操作后
@@ -71,7 +165,15 @@ func (l *FishLauncher) handleContextAction(action launcher.ContextAction, item l
 	case launcher.ContextRun, launcher.ContextCopy:
 		l.activateItem(item)
 	case launcher.ContextDelete:
-		l.deleteClipboardItem(item)
+		if strings.HasPrefix(string(item.Id), "bookmark:") {
+			l.deleteBookmark(item)
+		} else {
+			l.deleteClipboardItem(item)
+		}
+	case launcher.ContextMoveUp:
+		l.moveBookmark(item, -1)
+	case launcher.ContextMoveDown:
+		l.moveBookmark(item, 1)
 	case launcher.ContextRunAsAdmin:
 		l.runAsAdmin(item)
 	case launcher.ContextCopyPath:
@@ -80,7 +182,8 @@ func (l *FishLauncher) handleContextAction(action launcher.ContextAction, item l
 		l.openItemLocation(item)
 	case launcher.ContextPinHome:
 		l.pinApp(item)
-		l.resetToRoot()
+		// 固定后回到主页但保持面板打开，方便继续操作。
+		l.returnToRoot()
 	case launcher.ContextOpenWith:
 		path := l.itemPath(item)
 		if path == "" {
