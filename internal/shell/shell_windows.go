@@ -31,6 +31,7 @@ var (
 
 	procShellExecuteW               = shell32.NewProc("ShellExecuteW")
 	procShellExecuteExW             = shell32.NewProc("ShellExecuteExW")
+	procSHOpenWithDialog            = shell32.NewProc("SHOpenWithDialog")
 	procSHGetKnownFolderItem        = shell32.NewProc("SHGetKnownFolderItem")
 	procSHCreateItemFromParsingName = shell32.NewProc("SHCreateItemFromParsingName")
 	procCoInitializeEx              = ole32.NewProc("CoInitializeEx")
@@ -64,6 +65,9 @@ const (
 	sigdnParentRelativeParsing = 0x80018001
 	si2GetString               = 17
 	maxShortcutPath            = 260
+	oaifAllowRegistration      = 0x00000001
+	oaifExec                   = 0x00000004
+	hrErrorCancelled           = 0x800704C7
 )
 
 // appCache 缓存 shell:AppsFolder 项的解析结果，避免每次打开右键菜单都重新
@@ -111,7 +115,35 @@ func runAsAdmin(path string) error {
 }
 
 func openWith(path string) error {
-	return executeVerb("openas", path)
+	if path == "" {
+		return errors.New("shell: empty path")
+	}
+	filePtr, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	info := openAsInfo{
+		pcszFile:    uintptr(unsafe.Pointer(filePtr)),
+		oaifInFlags: oaifAllowRegistration | oaifExec,
+	}
+	hr, _, _ := procSHOpenWithDialog.Call(0, uintptr(unsafe.Pointer(&info)))
+	runtime.KeepAlive(filePtr)
+	runtime.KeepAlive(info)
+	if failed(hr) {
+		if uint32(hr) == hrErrorCancelled {
+			return nil
+		}
+		return fmt.Errorf("shell: open with %q failed (0x%x)", path, uint32(hr))
+	}
+	return nil
+}
+
+// openAsInfo 对应 Windows 的 OPENASINFO；SHOpenWithDialog 用它弹出
+// 现代“打开方式”选择框。
+type openAsInfo struct {
+	pcszFile    uintptr
+	pcszClass   uintptr
+	oaifInFlags uint32
 }
 
 func showProperties(path string) error {

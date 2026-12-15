@@ -433,10 +433,20 @@ func (launcher *FishLauncher) clearQuery() {
 // 会留到下次唤起才播放。这里先禁用动画，让这些变化直接落到根状态，
 // 下次打开就是干净的空查询页面。
 func (l *FishLauncher) resetToRoot() {
-	ui.Current().DisableAnimations()
+	context := ui.Current()
+	context.DisableAnimations()
 	l.clearQuery()
 	l.SearchMode.Set(launcher.DefaultMode)
+	// 先把信号变化应用到界面，再同步重绘一帧并隐藏：这样窗口表面保存的
+	// 已经是根状态，下次唤起不会先闪出旧画面或补播过渡。
+	ui.Flush()
+	if l.Panel != nil {
+		repaintWindow(l.Panel.NativeHandle())
+	}
 	l.hide()
+	// 若同步重绘没有走完整帧（例如 GPU 延迟），保留 instant 让下一次
+	// 显示的第一帧也直接落到根状态。
+	context.DisableAnimations()
 }
 
 // Toggle 切换面板的显示状态，供全局快捷键和托盘使用。

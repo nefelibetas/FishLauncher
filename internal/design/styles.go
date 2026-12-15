@@ -177,7 +177,6 @@ var (
 		style.MinWidth(184),
 		MotionMenu,
 		MenuEnter,
-		MenuExit,
 	)
 	// ContextMenuItem 是右键菜单的一行；图标与间距由菜单组件负责，
 	// 这里只统一行高、圆角与悬停/聚焦反馈。
