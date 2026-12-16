@@ -89,8 +89,12 @@ type FishLauncher struct {
 	Panel *mygo.Window
 	// 托盘图标；系统不支持时可能为 nil
 	Tray *mygo.Tray
-	// 托盘菜单里展示的快捷键
+	// 托盘菜单里展示的快捷键加速键
 	Shortcut string
+	// shortcutKeys 是设置页快捷键录制器编辑的当前唤出快捷键信号。
+	shortcutKeys *ui.Signal[ui.KeyShortcut]
+	// activeShortcut 是当前已注册到系统的全局快捷键加速键；空字符串表示未注册。
+	activeShortcut string
 	// 是否正在真正退出，区分关闭窗口与隐藏面板
 	Quitting bool
 	// 最近一次失焦的时间，用于托盘点击防抖
@@ -117,6 +121,10 @@ func NewLauncher() *FishLauncher {
 	if stored.IgnoreRules == nil {
 		stored.IgnoreRules = files.DefaultIgnoreRules()
 	}
+	shortcutAccelerator := initialShortcut(stored.Shortcut)
+	shortcutKeys, _ := ui.ParseKeyShortcut(shortcutAccelerator)
+	canonicalShortcut := shortcutKeys.Accelerator()
+	stored.Shortcut = &canonicalShortcut
 	engines := launcher.BuiltinSearchEngines()
 	if len(stored.DeletedEngines) > 0 {
 		deletedEngine := make(map[string]bool, len(stored.DeletedEngines))
@@ -166,7 +174,8 @@ func NewLauncher() *FishLauncher {
 		Clipboard:         clipboardHistory,
 		ClipboardEntries:  clipboardEntries,
 		clipboardQueue:    make(chan clipboardCapture, 64),
-		Shortcut:          defaultShortcut,
+		Shortcut:          canonicalShortcut,
+		shortcutKeys:      ui.NewSignal(shortcutKeys),
 		iconScale:         1,
 		settings:          stored,
 		settingsMaximized: ui.NewSignal(false),
@@ -198,10 +207,13 @@ func NewLauncher() *FishLauncher {
 		launcher.openAddEngine, launcher.cancelAddEngine, launcher.cancelAddBookmark,
 		launcher.activateSelected, launcher.hide,
 	)
-	launcher.utilityPane = pages.NewUtilityPane(launcher.contentPane, launcher.openSettings)
+	launcher.utilityPane = pages.NewUtilityPane(launcher.contentPane, launcher.openSettings, launcher.Files.Loading)
 	launcher.settingsPane = pages.NewSettingsPane(pages.SettingsOptions{
 		AutoStartEnabled:   launcher.autoStartEnabled,
 		SetAutoStart:       launcher.setAutoStart,
+		Shortcut:           launcher.shortcutKeys,
+		SetShortcut:        launcher.applyShortcut,
+		PauseShortcut:      launcher.pauseShortcut,
 		InitialIgnoreRules: stored.IgnoreRules,
 		SetIgnoreRules:     launcher.applyIgnoreRules,
 		RebuildIndex:       launcher.rebuildFileIndex,
@@ -590,8 +602,9 @@ func (launcher *FishLauncher) Ready() {
 		launcher.hide()
 	})
 	launcher.Panel.OnBlur(launcher.hideOnBlur)
-	// 全局快捷键在应用隐藏时也要生效，所以注册在窗口而不是元素上。
-	mygo.GlobalShortcut.Register(defaultShortcut, launcher.Toggle)
+	// 全局快捷键在应用隐藏时也要生效，所以注册在窗口而不是元素上；用户
+	// 可以在设置页录制新的快捷键或清除它。
+	launcher.bindGlobalShortcut(launcher.Shortcut)
 	// 窗口就绪后语言已经确定，这时才生成动作项；之后随语言切换重建。
 	launcher.refreshActionItems()
 	mygo.App.OnLocaleChanged(func(string) { launcher.refreshActionItems() })

@@ -123,6 +123,24 @@ var (
 		style.Padding(0, SpaceSM),
 		style.NoShrink(true),
 	)
+	// UtilityLeft 是工具栏左侧的设置入口及其右侧状态标记。
+	UtilityLeft = style.Of(
+		style.Direction(style.Horizontal),
+		style.Align(style.Center),
+		style.Gap(SpaceSM),
+	)
+	// UtilityIndexing 是设置入口右侧的索引中状态标记。
+	UtilityIndexing = style.Of(
+		style.Direction(style.Horizontal),
+		style.Align(style.Center),
+		style.Gap(SpaceXS),
+	)
+	// UtilityIndexingSpinner 是索引中状态的小尺寸加载指示器。
+	UtilityIndexingSpinner = style.Of(
+		style.Width(UtilityIcon),
+		style.Height(UtilityIcon),
+		style.TextColor(TextMuted),
+	)
 	// UtilityHints 是右侧动态快捷键提示组。
 	UtilityHints = style.Of(
 		style.Direction(style.Horizontal),
@@ -630,6 +648,11 @@ var (
 		style.Cursor(style.CursorPointer),
 		MotionColors,
 	)
+	// SettingsShortcutRecorder 是设置项右侧的快捷键录制控件，固定宽度避免行内跳动。
+	SettingsShortcutRecorder = style.Of(
+		style.Width(220),
+		style.NoShrink(true),
+	)
 	// SettingsIgnorePath 是忽略路径行的目录名。
 	SettingsIgnorePath = style.Of(
 		style.FontSize(FontBody),
@@ -638,12 +661,21 @@ var (
 		style.MinWidth(0),
 		style.SingleLine(true),
 	)
-	// SettingsActionRow 是忽略路径列表下方操作按钮的行。
+	// SettingsActionRow 是忽略路径列表下方操作按钮的行：重建索引靠左，
+	// 保存靠右。
 	SettingsActionRow = style.Of(
 		style.Direction(style.Horizontal),
 		style.Width(style.Fill),
 		style.Align(style.Center),
+		style.Justify(style.SpaceBetween),
 		style.Padding(SpaceSM, SpaceSM),
+	)
+	// DangerButton 是危险操作按钮（如重建索引）：文本和边框使用危险色。
+	DangerButton = style.Of(
+		style.TextColor(Danger),
+		style.BorderColor(Danger),
+		style.Hover(style.Background(SurfaceHover), style.TextColor(Danger)),
+		style.Pressed(style.Background(SurfacePressed), style.TextColor(Danger)),
 	)
 
 	// EngineRow 是设置页的搜索引擎行：图标、名称与地址、默认标记、删除按钮。

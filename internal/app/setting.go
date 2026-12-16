@@ -19,6 +19,9 @@ type storedSettings struct {
 	SearchEngine string `json:"searchEngine,omitempty"`
 	// DeletedEngines 记录被用户删除的内置搜索引擎 Id，启动时过滤掉。
 	DeletedEngines []string `json:"deletedEngines,omitempty"`
+	// Shortcut 是唤出启动器的全局快捷键加速键；nil 表示从未保存过，使用
+	// 默认快捷键；指向空字符串表示用户清除了快捷键，不再注册全局热键。
+	Shortcut *string `json:"shortcut,omitempty"`
 }
 
 func settingsFile() string {

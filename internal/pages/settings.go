@@ -21,9 +21,15 @@ type SettingsOptions struct {
 	AutoStartEnabled func() bool
 	// SetAutoStart 启用或停用管理员权限的登录自启。
 	SetAutoStart func(bool) error
+	// Shortcut 是唤出启动器的全局快捷键信号，录制器直接编辑它。
+	Shortcut *ui.Signal[ui.KeyShortcut]
+	// SetShortcut 在快捷键录制完成或清除时保存并重新注册全局快捷键。
+	SetShortcut func(ui.KeyShortcut)
+	// PauseShortcut 在开始录制快捷键时临时注销全局快捷键。
+	PauseShortcut func()
 	// InitialIgnoreRules 是忽略路径列表的初始条目及启用状态。
 	InitialIgnoreRules []files.IgnoreRule
-	// SetIgnoreRules 在用户勾选或删除忽略路径时保存并应用。
+	// SetIgnoreRules 在用户点击保存时保存并应用忽略路径规则。
 	SetIgnoreRules func([]files.IgnoreRule)
 	// RebuildIndex 手动触发文件索引的完整重建。
 	RebuildIndex func()
@@ -60,13 +66,19 @@ type SettingsPane struct {
 	// 尚未呈现的滚轮增量后的目标偏移，供 OnScroll 累加使用。
 	ignoreScroll *ui.ScrollState
 	ignoreY      float32
-	addingIgnore *ui.Signal[bool]
-	ignoreInput  *ui.Signal[string]
-	ignoreErr    *ui.Signal[string]
-	addingEngine *ui.Signal[bool]
-	engineName   *ui.Signal[string]
-	engineURL    *ui.Signal[string]
-	engineErr    *ui.Signal[string]
+	// savedRules 是上次保存的忽略规则快照；ignoreDirty 表示当前列表相对
+	// 快照是否有未保存的修改，控制保存按钮启用状态。
+	savedRules  []files.IgnoreRule
+	ignoreDirty *ui.Signal[bool]
+	// recordingShortcut 标记快捷键录制器正在录制，期间不触发快捷键保存。
+	recordingShortcut bool
+	addingIgnore      *ui.Signal[bool]
+	ignoreInput       *ui.Signal[string]
+	ignoreErr         *ui.Signal[string]
+	addingEngine      *ui.Signal[bool]
+	engineName        *ui.Signal[string]
+	engineURL         *ui.Signal[string]
+	engineErr         *ui.Signal[string]
 }
 
 // NewSettingsPane 创建设置页面状态与信号。
@@ -76,6 +88,9 @@ func NewSettingsPane(opts SettingsOptions) *SettingsPane {
 	}
 	if opts.IndexLoading == nil {
 		opts.IndexLoading = ui.NewSignal(false)
+	}
+	if opts.Shortcut == nil {
+		opts.Shortcut = ui.NewSignal(ui.KeyShortcut{})
 	}
 	paths := make([]string, 0, len(opts.InitialIgnoreRules))
 	enabled := make(map[string]*ui.Signal[bool], len(opts.InitialIgnoreRules))
@@ -91,13 +106,14 @@ func NewSettingsPane(opts SettingsOptions) *SettingsPane {
 		paths = append(paths, path)
 		enabled[key] = ui.NewSignal(rule.Enabled)
 	}
-	return &SettingsPane{
+	pane := &SettingsPane{
 		opts:          opts,
 		autoStart:     ui.NewSignal(false),
 		autoStartErr:  ui.NewSignal(""),
 		ignorePaths:   ui.NewSignalFunc(paths, slices.Equal),
 		ignoreEnabled: enabled,
 		ignoreScroll:  ui.NewScrollState(),
+		ignoreDirty:   ui.NewSignal(false),
 		addingIgnore:  ui.NewSignal(false),
 		ignoreInput:   ui.NewSignal(""),
 		ignoreErr:     ui.NewSignal(""),
@@ -106,6 +122,8 @@ func NewSettingsPane(opts SettingsOptions) *SettingsPane {
 		engineURL:     ui.NewSignal(""),
 		engineErr:     ui.NewSignal(""),
 	}
+	pane.savedRules = pane.ignoreRules()
+	return pane
 }
 
 // Refresh 在每次显示设置窗口前同步系统状态，并关闭上次未完成的添加表单。
@@ -164,6 +182,22 @@ func (pane *SettingsPane) bindEffects() {
 		func() float32 { return pane.ignoreScroll.Y() },
 		func(y, _ float32) { pane.ignoreY = y },
 	)
+	firstShortcut := true
+	ui.Watch(
+		func() ui.KeyShortcut { return pane.opts.Shortcut.Get() },
+		func(shortcut, _ ui.KeyShortcut) {
+			if firstShortcut {
+				firstShortcut = false
+				return
+			}
+			if pane.recordingShortcut {
+				return
+			}
+			if pane.opts.SetShortcut != nil {
+				pane.opts.SetShortcut(shortcut)
+			}
+		},
+	)
 }
 
 // titleBar 是自绘标题栏：左侧标题，右侧最小化、最大化/还原、关闭按钮。
@@ -220,10 +254,37 @@ func (pane *SettingsPane) startupSection() {
 			pane.autoStart,
 			locales.AutoStart(),
 		)
+		pane.shortcutRow()
 		ui.Show(
 			func() bool { return pane.autoStartErr.Get() != "" },
 			func() { ui.Text(pane.autoStartErr).Style(design.SettingsError) },
 		)
+	})
+}
+
+// shortcutRow 是唤出启动器的全局快捷键设置行，右侧由 ShortcutRecorder
+// 负责录制；开始录制时暂停已注册的全局快捷键，结束后保存并重新注册。
+func (pane *SettingsPane) shortcutRow() {
+	ui.Row().Style(design.SettingsRow).Children(func() {
+		ui.Column().Style(design.SettingsRowText).Children(func() {
+			ui.Text(locales.SettingsShortcut()).Style(design.SettingsRowTitle)
+			ui.Text(locales.SettingsShortcutHint()).Style(design.SettingsRowHint)
+		})
+		recorder := ui.ShortcutRecorder(pane.opts.Shortcut)
+		recorder.OnRecording(func(recording bool) {
+			pane.recordingShortcut = recording
+			if recording {
+				if pane.opts.PauseShortcut != nil {
+					pane.opts.PauseShortcut()
+				}
+				return
+			}
+			if pane.opts.SetShortcut != nil {
+				pane.opts.SetShortcut(pane.opts.Shortcut.Peek())
+			}
+		})
+		recorder.Label(locales.SettingsShortcut())
+		recorder.Style(design.SettingsShortcutRecorder)
 	})
 }
 
@@ -268,8 +329,14 @@ func (pane *SettingsPane) filterSection() {
 				if loading {
 					label = locales.RebuildingIndex()
 				}
-				ui.Button(label).Disabled(loading).OnClick(pane.rebuildIndex)
+				ui.Button(label).
+					Style(design.DangerButton).
+					Disabled(loading).
+					OnClick(pane.rebuildIndex)
 			})
+			ui.PrimaryButton(locales.Save()).
+				Disabled(func() bool { return !pane.ignoreDirty.Get() }).
+				OnClick(pane.saveIgnoreRules)
 		})
 	})
 }
@@ -355,9 +422,7 @@ func (pane *SettingsPane) submitIgnore() {
 	pane.addingIgnore.Set(false)
 	pane.ignoreInput.Set("")
 	pane.ignoreErr.Set("")
-	if pane.opts.SetIgnoreRules != nil {
-		pane.opts.SetIgnoreRules(pane.ignoreRules())
-	}
+	pane.updateIgnoreDirty()
 }
 
 // ignoreRow 是忽略路径列表的一行：整行或复选框都可切换启用，右侧删除按钮
@@ -375,9 +440,7 @@ func (pane *SettingsPane) ignoreRow(path string) {
 				first = false
 				return
 			}
-			if pane.opts.SetIgnoreRules != nil {
-				pane.opts.SetIgnoreRules(pane.ignoreRules())
-			}
+			pane.updateIgnoreDirty()
 		},
 	)
 	ui.Row().
@@ -425,9 +488,24 @@ func (pane *SettingsPane) deleteIgnoreRule(path string) {
 	}
 	pane.ignorePaths.Set(next)
 	delete(pane.ignoreEnabled, key)
-	if pane.opts.SetIgnoreRules != nil {
-		pane.opts.SetIgnoreRules(pane.ignoreRules())
+	pane.updateIgnoreDirty()
+}
+
+// updateIgnoreDirty 比较当前列表与上次保存的快照，更新保存按钮状态。
+func (pane *SettingsPane) updateIgnoreDirty() {
+	pane.ignoreDirty.Set(!slices.Equal(pane.ignoreRules(), pane.savedRules))
+}
+
+// saveIgnoreRules 把当前忽略路径列表交给外部保存并应用；之后保存按钮
+// 回到禁用状态，直到用户再次修改。
+func (pane *SettingsPane) saveIgnoreRules() {
+	if pane.opts.SetIgnoreRules == nil {
+		return
 	}
+	rules := pane.ignoreRules()
+	pane.opts.SetIgnoreRules(rules)
+	pane.savedRules = slices.Clone(rules)
+	pane.ignoreDirty.Set(false)
 }
 
 // rebuildIndex 请求外部手动触发一次完整索引重建。

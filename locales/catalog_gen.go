@@ -1234,6 +1234,30 @@ func (msgs Messages) AutoStartFailed() string {
 	return Catalog.Format(msgs.locale, "autoStartFailed", nil)
 }
 
+// SettingsShortcut says "唤出快捷键"
+// in the language the app shows.
+func SettingsShortcut() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsShortcut() })
+}
+
+// SettingsShortcut says "唤出快捷键"
+// in the language of msgs.
+func (msgs Messages) SettingsShortcut() string {
+	return Catalog.Format(msgs.locale, "settingsShortcut", nil)
+}
+
+// SettingsShortcutHint says "点击右侧录制新的全局快捷键，按 Esc 取消"
+// in the language the app shows.
+func SettingsShortcutHint() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsShortcutHint() })
+}
+
+// SettingsShortcutHint says "点击右侧录制新的全局快捷键，按 Esc 取消"
+// in the language of msgs.
+func (msgs Messages) SettingsShortcutHint() string {
+	return Catalog.Format(msgs.locale, "settingsShortcutHint", nil)
+}
+
 // SettingsIgnorePaths says "忽略路径"
 // in the language the app shows.
 func SettingsIgnorePaths() string {
@@ -1246,16 +1270,28 @@ func (msgs Messages) SettingsIgnorePaths() string {
 	return Catalog.Format(msgs.locale, "settingsIgnorePaths", nil)
 }
 
-// SettingsIgnoreHint says "按目录名匹配，任意层级生效（忽略大小写）；勾选后自动重建文件索引"
+// SettingsIgnoreHint says "按目录名匹配，任意层级生效（忽略大小写）；修改后点击保存才会重建文件索引"
 // in the language the app shows.
 func SettingsIgnoreHint() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsIgnoreHint() })
 }
 
-// SettingsIgnoreHint says "按目录名匹配，任意层级生效（忽略大小写）；勾选后自动重建文件索引"
+// SettingsIgnoreHint says "按目录名匹配，任意层级生效（忽略大小写）；修改后点击保存才会重建文件索引"
 // in the language of msgs.
 func (msgs Messages) SettingsIgnoreHint() string {
 	return Catalog.Format(msgs.locale, "settingsIgnoreHint", nil)
+}
+
+// Save says "保存"
+// in the language the app shows.
+func Save() string {
+	return i18n.Say(func(l string) string { return In(l).Save() })
+}
+
+// Save says "保存"
+// in the language of msgs.
+func (msgs Messages) Save() string {
+	return Catalog.Format(msgs.locale, "save", nil)
 }
 
 // RebuildIndex says "重建索引"
