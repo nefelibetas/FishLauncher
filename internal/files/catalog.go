@@ -6,6 +6,8 @@ import (
 	"iter"
 	"log"
 	"os"
+	"runtime"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -182,21 +184,40 @@ func (catalog *Catalog) load(force bool) {
 				catalog.generation++
 			}
 			catalog.mu.Unlock()
-			if !stale {
-				if err == nil {
-					catalog.Version.Set(catalog.Version.Peek() + 1)
-					catalog.watchOnce.Do(func() { go catalog.watch() })
-					if force {
-						// 手动重建后立即落盘，避免下次启动又读回旧缓存。
-						go func() {
-							if saveErr := catalog.Save(); saveErr != nil {
-								log.Printf("save rebuilt file index: %v", saveErr)
-							}
-						}()
-					}
-				}
-				catalog.Error.Set(key)
+			if stale {
+				catalog.Loading.Set(false)
+				catalog.Load()
+				return
 			}
+			if err == nil {
+				catalog.Version.Set(catalog.Version.Peek() + 1)
+				catalog.watchOnce.Do(func() { go catalog.watch() })
+			}
+			catalog.Error.Set(key)
+			// 收尾放在后台：重建结果落盘、等待 Go 运行时把全量扫描和旧索引
+			// 占用的堆内存归还给系统之后再清除 Loading。这样指示器结束时
+			// 内存已经基本回落，不会出现“占用很高但没有正在索引”的状态。
+			catalog.finishLoad(force && err == nil, options)
+		})
+	}()
+}
+
+// finishLoad 是 load 的后台收尾：手动重建时先写数据库，再显式 GC 并把
+// 空闲堆还给操作系统，最后回到主线程清除 Loading。若期间过滤规则变化，
+// 清除 Loading 后重新加载。
+func (catalog *Catalog) finishLoad(save bool, options FilterOptions) {
+	go func() {
+		if save {
+			if saveErr := catalog.Save(); saveErr != nil {
+				log.Printf("save rebuilt file index: %v", saveErr)
+			}
+		}
+		runtime.GC()
+		debug.FreeOSMemory()
+		catalog.post(func() {
+			catalog.mu.RLock()
+			stale := !filterOptionsEqual(catalog.filter, options)
+			catalog.mu.RUnlock()
 			catalog.Loading.Set(false)
 			if stale {
 				catalog.Load()
