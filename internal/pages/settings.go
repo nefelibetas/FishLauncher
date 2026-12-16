@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
@@ -271,6 +272,14 @@ func (pane *SettingsPane) shortcutRow() {
 			ui.Text(locales.SettingsShortcutHint()).Style(design.SettingsRowHint)
 		})
 		recorder := ui.ShortcutRecorder(pane.opts.Shortcut)
+		// Enter 及其组合键由启动器内部使用（Enter 提交、Ctrl+Enter 以管理员
+		// 身份运行），注册成全局唤出键会抢占这些操作，录制时直接拒绝。
+		recorder.Validate(func(shortcut ui.KeyShortcut) error {
+			if shortcut.Key == ui.KeyEnter {
+				return errors.New(locales.ShortcutReserved())
+			}
+			return nil
+		})
 		recorder.OnRecording(func(recording bool) {
 			pane.recordingShortcut = recording
 			if recording {

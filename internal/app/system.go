@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/egoist/mygo"
+	"fishlauncher/internal/shell"
 )
 
 // openSystemAction 打开 Windows 的系统页面或工具。系统动作只在 Windows
@@ -15,7 +15,7 @@ func openSystemAction(target string) {
 	if runtime.GOOS != "windows" {
 		return
 	}
-	if err := mygo.Shell.OpenPath(target); err != nil {
+	if err := shell.Open(target); err != nil {
 		log.Print("open system action: ", err)
 	}
 }

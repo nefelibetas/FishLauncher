@@ -221,14 +221,54 @@ func (l *FishLauncher) itemPath(item launcher.ContentItem) string {
 	return strings.TrimPrefix(string(item.Id), "file:")
 }
 
+// canRunAsAdmin 报告条目是否支持以管理员身份运行：应用搜索结果，以及
+// 主页固定应用中指向本地文件或 Applications 文件夹项的书签。网址和
+// 目录书签不支持。
+func (l *FishLauncher) canRunAsAdmin(item launcher.ContentItem) bool {
+	return l.adminTarget(item) != ""
+}
+
+// adminTarget 返回条目以管理员身份运行的目标路径；不支持时返回空字符串。
+func (l *FishLauncher) adminTarget(item launcher.ContentItem) string {
+	id := string(item.Id)
+	if strings.HasPrefix(id, "app:") {
+		// 应用使用 Start 菜单入口，保留快捷方式参数。
+		if app, ok := l.Apps.App(item.Id); ok && app.Path != "" {
+			return app.Path
+		}
+		return l.itemPath(item)
+	}
+	if strings.HasPrefix(id, "bookmark:") {
+		bookmark, ok := l.Bookmarks.Find(strings.TrimPrefix(id, "bookmark:"))
+		if !ok {
+			return ""
+		}
+		return bookmarkAdminTarget(bookmark.Address)
+	}
+	return ""
+}
+
+// bookmarkAdminTarget 返回书签可用于“以管理员身份运行”的文件路径。网址、
+// 不存在的路径和目录不支持；固定应用的 Applications 文件夹项仍是可启动目标。
+func bookmarkAdminTarget(address string) string {
+	address = strings.TrimSpace(address)
+	if address == "" || isWebAddress(address) {
+		return ""
+	}
+	if strings.HasPrefix(strings.ToLower(address), "shell:appsfolder\\") {
+		return address
+	}
+	info, err := os.Stat(address)
+	if err != nil || info.IsDir() {
+		return ""
+	}
+	return address
+}
+
 func (l *FishLauncher) runAsAdmin(item launcher.ContentItem) {
-	path := l.itemPath(item)
+	path := l.adminTarget(item)
 	if path == "" {
 		return
-	}
-	// 应用使用 Start 菜单入口，保留快捷方式参数；普通文件直接使用路径。
-	if app, ok := l.Apps.App(item.Id); ok {
-		path = app.Path
 	}
 	l.resetToRoot()
 	if err := shell.RunAsAdmin(path); err != nil {
@@ -257,7 +297,7 @@ func (l *FishLauncher) openItemLocation(item launcher.ContentItem) {
 	if parent == "" || parent == path {
 		return
 	}
-	if err := mygo.Shell.OpenPath(parent); err != nil {
+	if err := shell.Open(parent); err != nil {
 		log.Print("open location: ", err)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"fishlauncher/internal/icons"
 	"fishlauncher/internal/launcher"
 	"fishlauncher/internal/pages"
+	"fishlauncher/internal/shell"
 	"fishlauncher/locales"
 
 	"github.com/egoist/mygo"
@@ -207,7 +208,7 @@ func NewLauncher() *FishLauncher {
 		launcher.openAddEngine, launcher.cancelAddEngine, launcher.cancelAddBookmark,
 		launcher.activateSelected, launcher.hide,
 	)
-	launcher.utilityPane = pages.NewUtilityPane(launcher.contentPane, launcher.openSettings, launcher.Files.Loading)
+	launcher.utilityPane = pages.NewUtilityPane(launcher.contentPane, launcher.openSettings, launcher.Files.Loading, launcher.canRunAsAdmin)
 	launcher.settingsPane = pages.NewSettingsPane(pages.SettingsOptions{
 		AutoStartEnabled:   launcher.autoStartEnabled,
 		SetAutoStart:       launcher.setAutoStart,
@@ -622,14 +623,15 @@ func (launcher *FishLauncher) Ready() {
 	launcher.captureClipboard()
 }
 
-// activateSelectedAsAdmin 处理 Ctrl+Enter：仅对当前选中的应用以管理员身份
-// 运行；其他条目或添加表单打开时忽略。
+// activateSelectedAsAdmin 处理 Ctrl+Enter：对当前选中的应用搜索结果、
+// 主页固定应用和指向本地文件的添加书签以管理员身份运行；网址、目录、
+// 其他条目或添加表单打开时忽略。
 func (l *FishLauncher) activateSelectedAsAdmin() {
 	if l.AddingEngine.Peek() || l.AddingBookmark.Peek() {
 		return
 	}
 	item, ok := l.contentPane.SelectedItem()
-	if !ok || !strings.HasPrefix(string(item.Id), "app:") {
+	if !ok || !l.canRunAsAdmin(item) {
 		return
 	}
 	l.runAsAdmin(item)
@@ -645,10 +647,10 @@ func (l *FishLauncher) activateSelected() {
 		}
 		engine := launcher.FindSearchEngine(l.Engines.Peek(), l.SearchEngine.Peek())
 		target := engine.SearchURL(query)
-		// 隐藏前取 UI 上下文，隐藏后仍用它交给系统浏览器打开。
-		context := ui.Current()
 		l.resetToRoot()
-		context.OpenURL(target)
+		if err := shell.OpenExternal(target); err != nil {
+			log.Print("search web: ", err)
+		}
 		return
 	}
 	l.contentPane.ActivateSelected()
@@ -688,15 +690,12 @@ func (l *FishLauncher) activateItem(item launcher.ContentItem) {
 		if !ok {
 			return
 		}
-		context := ui.Current()
 		l.resetToRoot()
 		if isWebAddress(bookmark.Address) {
-			context.OpenURL(bookmark.Address)
-		} else if strings.HasPrefix(strings.ToLower(bookmark.Address), "shell:appsfolder\\") {
-			if err := mygo.Shell.LaunchApp(mygo.InstalledApp{Path: bookmark.Address}); err != nil {
-				log.Print("open bookmark app: ", err)
+			if err := shell.OpenExternal(bookmark.Address); err != nil {
+				log.Print("open bookmark: ", err)
 			}
-		} else if err := mygo.Shell.OpenPath(bookmark.Address); err != nil {
+		} else if err := shell.Open(bookmark.Address); err != nil {
 			log.Print("open bookmark: ", err)
 		}
 		return
@@ -737,7 +736,7 @@ func (l *FishLauncher) activateItem(item launcher.ContentItem) {
 			path = strings.TrimPrefix(string(item.Id), "file:")
 		}
 		l.resetToRoot()
-		if err := mygo.Shell.OpenPath(path); err != nil {
+		if err := shell.Open(path); err != nil {
 			log.Print("open file: ", err)
 		}
 		return
@@ -748,7 +747,7 @@ func (l *FishLauncher) activateItem(item launcher.ContentItem) {
 	}
 	// 先回到根页面再隐藏面板，把键盘焦点还给原来的应用，再启动。
 	l.resetToRoot()
-	if err := mygo.Shell.LaunchApp(app); err != nil {
+	if err := shell.Open(app.Path); err != nil {
 		log.Print("launch app: ", err)
 	}
 }

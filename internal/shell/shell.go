@@ -22,7 +22,25 @@ func ResolvePath(path string) string {
 	return path
 }
 
+// ShellHelperFlag 是内部 shell 辅助进程的命令行标志。启动器以管理员
+// 权限运行时，用它拉起一个普通权限的同程序子进程来执行 shell 动词。
+const ShellHelperFlag = "--fishlauncher-shell"
+
+// Open 以当前登录用户的普通权限打开文件、目录、应用项或网址。
+// 启动器自身是管理员进程时，会经由普通权限的辅助进程转交 ShellExecute，
+// 避免被打开的程序继承管理员令牌。
+func Open(path string) error {
+	return openPath(path)
+}
+
+// OpenExternal 以普通权限用系统默认处理器打开网址。
+func OpenExternal(url string) error {
+	return openExternal(url)
+}
+
 // RunAsAdmin 以管理员身份启动应用或打开目标；UAC 取消时返回错误。
+// 启动器自身是管理员进程时，经由普通权限的辅助进程发起 runas，这样
+// 系统仍会显示 UAC 确认框。
 func RunAsAdmin(path string) error {
 	return runAsAdmin(path)
 }

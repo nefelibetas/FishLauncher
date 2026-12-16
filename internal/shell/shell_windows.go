@@ -5,6 +5,8 @@ package shell
 import (
 	"errors"
 	"fmt"
+	"log"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -38,6 +40,12 @@ var (
 	procCoUninitialize              = ole32.NewProc("CoUninitialize")
 	procCoCreateInstance            = ole32.NewProc("CoCreateInstance")
 	procCoTaskMemFree               = ole32.NewProc("CoTaskMemFree")
+
+	user32                       = syscall.NewLazyDLL("user32.dll")
+	procGetShellWindow           = user32.NewProc("GetShellWindow")
+	procGetWindowThreadProcessID = user32.NewProc("GetWindowThreadProcessId")
+	procDuplicateTokenEx         = advapi32.NewProc("DuplicateTokenEx")
+	procCreateProcessWithTokenW  = advapi32.NewProc("CreateProcessWithTokenW")
 )
 
 var (
@@ -68,6 +76,15 @@ const (
 	oaifAllowRegistration      = 0x00000001
 	oaifExec                   = 0x00000004
 	hrErrorCancelled           = 0x800704C7
+
+	// 以桌面 shell 的中等完整性令牌创建辅助进程所需的权限与标志。
+	tokenDuplicate                 = 0x0002
+	maximumAllowed                 = 0x02000000
+	securityImpersonation          = 2
+	tokenPrimary                   = 1
+	logonWithProfile               = 0x00000001
+	helperCreateNoWindow           = 0x08000000
+	processQueryLimitedInformation = 0x1000
 )
 
 // appCache 缓存 shell:AppsFolder 项的解析结果，避免每次打开右键菜单都重新
@@ -102,6 +119,23 @@ func ResolveApp(path string) AppTarget {
 	return AppTarget{Launch: path, Target: path}
 }
 
+// openPath 以普通用户权限打开路径。启动器以管理员运行时，改由桌面 shell
+// 令牌下的辅助进程调用 ShellExecuteW，避免子进程继承管理员权限。
+func openPath(path string) error {
+	if path == "" {
+		return errors.New("shell: empty path")
+	}
+	if isElevated() {
+		return launchInUserContext("open", path)
+	}
+	return executeVerb("", path)
+}
+
+// openExternal 以普通用户权限用默认处理器打开网址。
+func openExternal(url string) error {
+	return openPath(url)
+}
+
 func runAsAdmin(path string) error {
 	target := ResolveApp(path)
 	launch := target.Launch
@@ -111,7 +145,138 @@ func runAsAdmin(path string) error {
 	if launch == "" {
 		launch = path
 	}
+	// 以管理员身份启动时如果当前进程已是管理员，直接 runas 不会显示 UAC；
+	// 交给普通权限辅助进程发起 runas，让用户看到确认框并真正提权。
+	if isElevated() {
+		return launchInUserContext("runas", launch)
+	}
 	return executeVerb("runas", launch)
+}
+
+// ShellHelperFlag 对应的辅助进程入口：在桌面用户的普通权限令牌下执行
+// 单个 shell 动词后退出。主程序启动时在提权和单实例检查之前分流到这里。
+func RunShellHelper(args []string) int {
+	if len(args) < 2 {
+		return 2
+	}
+	verb, target := args[0], args[1]
+	switch verb {
+	case "open":
+		verb = ""
+	case "runas":
+	default:
+		return 2
+	}
+	if err := executeVerb(verb, target); err != nil {
+		log.Print("shell helper: ", err)
+		return 1
+	}
+	return 0
+}
+
+// launchInUserContext 用桌面 shell（explorer.exe）的普通权限令牌启动当前
+// 程序的辅助模式，由它执行指定 shell 动词。
+func launchInUserContext(args ...string) error {
+	exe, err := os.Executable()
+	if err != nil || exe == "" {
+		return errors.New("shell: cannot locate executable")
+	}
+	appPtr, err := syscall.UTF16PtrFromString(exe)
+	if err != nil {
+		return err
+	}
+	var commandLine strings.Builder
+	commandLine.WriteString(syscall.EscapeArg(exe))
+	commandLine.WriteByte(' ')
+	commandLine.WriteString(syscall.EscapeArg(ShellHelperFlag))
+	for _, arg := range args {
+		commandLine.WriteByte(' ')
+		commandLine.WriteString(syscall.EscapeArg(arg))
+	}
+	cmdPtr, err := syscall.UTF16PtrFromString(commandLine.String())
+	if err != nil {
+		return err
+	}
+	token, err := desktopShellToken()
+	if err != nil {
+		return err
+	}
+	defer procCloseHandle.Call(uintptr(token))
+
+	var startup syscall.StartupInfo
+	startup.Cb = uint32(unsafe.Sizeof(startup))
+	var process processInformation
+	r, _, callErr := procCreateProcessWithTokenW.Call(
+		uintptr(token),
+		logonWithProfile,
+		uintptr(unsafe.Pointer(appPtr)),
+		uintptr(unsafe.Pointer(cmdPtr)),
+		helperCreateNoWindow,
+		0,
+		0,
+		uintptr(unsafe.Pointer(&startup)),
+		uintptr(unsafe.Pointer(&process)),
+	)
+	runtime.KeepAlive(appPtr)
+	runtime.KeepAlive(cmdPtr)
+	runtime.KeepAlive(startup)
+	runtime.KeepAlive(process)
+	if r == 0 {
+		return fmt.Errorf("shell: launch %q as desktop user failed: %w", commandLine.String(), callErr)
+	}
+	procCloseHandle.Call(uintptr(process.hProcess))
+	procCloseHandle.Call(uintptr(process.hThread))
+	return nil
+}
+
+// desktopShellToken 复制当前桌面 shell 进程的令牌，供 CreateProcessWithTokenW
+// 以普通权限创建辅助进程。
+func desktopShellToken() (syscall.Handle, error) {
+	window, _, _ := procGetShellWindow.Call()
+	if window == 0 {
+		return 0, errors.New("shell: desktop shell window not found")
+	}
+	var pid uint32
+	procGetWindowThreadProcessID.Call(window, uintptr(unsafe.Pointer(&pid)))
+	if pid == 0 {
+		return 0, errors.New("shell: desktop shell process not found")
+	}
+	process, err := syscall.OpenProcess(processQueryLimitedInformation, false, pid)
+	if err != nil {
+		return 0, fmt.Errorf("shell: open desktop shell process: %w", err)
+	}
+	defer procCloseHandle.Call(uintptr(process))
+	var token syscall.Handle
+	ok, _, callErr := procOpenProcessToken.Call(
+		uintptr(process),
+		tokenDuplicate|tokenQuery,
+		uintptr(unsafe.Pointer(&token)),
+	)
+	if ok == 0 {
+		return 0, fmt.Errorf("shell: open desktop shell token: %w", callErr)
+	}
+	defer procCloseHandle.Call(uintptr(token))
+	var duplicate syscall.Handle
+	ok, _, callErr = procDuplicateTokenEx.Call(
+		uintptr(token),
+		maximumAllowed,
+		0,
+		securityImpersonation,
+		tokenPrimary,
+		uintptr(unsafe.Pointer(&duplicate)),
+	)
+	if ok == 0 {
+		return 0, fmt.Errorf("shell: duplicate desktop shell token: %w", callErr)
+	}
+	return duplicate, nil
+}
+
+// processInformation 对应 Windows 的 PROCESS_INFORMATION。
+type processInformation struct {
+	hProcess  syscall.Handle
+	hThread   syscall.Handle
+	processID uint32
+	threadID  uint32
 }
 
 func openWith(path string) error {
@@ -199,9 +364,14 @@ func executeVerb(verb, path string) error {
 	if path == "" {
 		return errors.New("shell: empty path")
 	}
-	verbPtr, err := syscall.UTF16PtrFromString(verb)
-	if err != nil {
-		return err
+	// 空动词传 NULL 指针，让 ShellExecute 使用文件类型的默认动词。
+	var verbPtr *uint16
+	var err error
+	if verb != "" {
+		verbPtr, err = syscall.UTF16PtrFromString(verb)
+		if err != nil {
+			return err
+		}
 	}
 	filePtr, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
@@ -218,6 +388,9 @@ func executeVerb(verb, path string) error {
 	runtime.KeepAlive(verbPtr)
 	runtime.KeepAlive(filePtr)
 	if r <= 32 {
+		if verb == "" {
+			return fmt.Errorf("shell: open %q failed (%d)", path, r)
+		}
 		return fmt.Errorf("shell: %s %q failed (%d)", verb, path, r)
 	}
 	return nil

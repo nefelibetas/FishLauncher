@@ -278,6 +278,7 @@
 	"autoStartFailed": "设置开机自启动失败，请确认已以管理员身份运行",
 	"settingsShortcut": "唤出快捷键",
 	"settingsShortcutHint": "点击右侧录制新的全局快捷键，按 Esc 取消",
+	"shortcutReserved": "该快捷键被启动器内部使用，请换一个",
 	"settingsIgnorePaths": "忽略路径",
 	"settingsIgnoreHint": "按目录名匹配，任意层级生效（忽略大小写）；修改后点击保存才会重建文件索引",
 	"save": "保存",

@@ -7,15 +7,23 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// reservedShortcut 报告快捷键是否被启动器内部操作占用：Enter 用于提交，
+// Ctrl+Enter 用于以管理员身份运行，因此任何以 Enter 为键的组合都不适合
+// 作为全局唤出快捷键。
+func reservedShortcut(shortcut ui.KeyShortcut) bool {
+	return shortcut.Key == ui.KeyEnter
+}
+
 // initialShortcut 读取保存的全局快捷键并解析成 KeyShortcut。未保存过时使用
-// 默认快捷键；保存值为空字符串表示用户清除了快捷键；保存值损坏时回退默认。
+// 默认快捷键；保存值为空字符串表示用户清除了快捷键；保存值损坏或被内部
+// 操作占用时回退默认。
 func initialShortcut(stored *string) string {
 	accelerator := defaultShortcut
 	if stored != nil {
 		accelerator = *stored
 	}
 	parsed, err := ui.ParseKeyShortcut(accelerator)
-	if err != nil {
+	if err != nil || reservedShortcut(parsed) {
 		parsed, _ = ui.ParseKeyShortcut(defaultShortcut)
 	}
 	return parsed.Accelerator()

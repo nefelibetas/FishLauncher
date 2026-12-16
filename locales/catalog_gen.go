@@ -1258,6 +1258,18 @@ func (msgs Messages) SettingsShortcutHint() string {
 	return Catalog.Format(msgs.locale, "settingsShortcutHint", nil)
 }
 
+// ShortcutReserved says "该快捷键被启动器内部使用，请换一个"
+// in the language the app shows.
+func ShortcutReserved() string {
+	return i18n.Say(func(l string) string { return In(l).ShortcutReserved() })
+}
+
+// ShortcutReserved says "该快捷键被启动器内部使用，请换一个"
+// in the language of msgs.
+func (msgs Messages) ShortcutReserved() string {
+	return Catalog.Format(msgs.locale, "shortcutReserved", nil)
+}
+
 // SettingsIgnorePaths says "忽略路径"
 // in the language the app shows.
 func SettingsIgnorePaths() string {

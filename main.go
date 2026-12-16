@@ -4,12 +4,18 @@ import (
 	"fishlauncher/internal/app"
 	"fishlauncher/internal/shell"
 	"log"
+	"os"
 
 	"github.com/egoist/mygo"
 )
 
 // main 启动 FishLauncher：单实例运行，就绪后创建面板并进入事件循环。
 func main() {
+	// 普通权限辅助模式：由管理员启动器拉起，只执行一次 shell 动词后退出，
+	// 不参与提权、单实例锁和界面初始化。
+	if len(os.Args) > 1 && os.Args[1] == shell.ShellHelperFlag {
+		os.Exit(shell.RunShellHelper(os.Args[2:]))
+	}
 	// 读取 NTFS MFT 和 USN Journal 需要管理员权限。普通权限启动时先通过
 	// UAC 申请提权并重启自身；用户取消提权则继续以普通权限运行，文件搜索
 	// 会显示需要管理员权限的提示。

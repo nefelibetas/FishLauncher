@@ -17,13 +17,17 @@ type UtilityPane struct {
 	contentPane  *ContentPane
 	onSettings   func()
 	indexLoading *ui.Signal[bool]
+	// canRunAsAdmin 报告选中条目是否支持 Ctrl+Enter 以管理员身份运行；
+	// 为 nil 时按条目类型回退到内置判断。
+	canRunAsAdmin func(launcher.ContentItem) bool
 }
 
 // NewUtilityPane 创建工具栏。contentPane 用来读取当前选中项与模式；
 // onSettings 是点击设置入口时的行为，为 nil 时入口只显示不响应；
-// indexLoading 为真时在设置入口右侧显示索引中状态。
-func NewUtilityPane(contentPane *ContentPane, onSettings func(), indexLoading *ui.Signal[bool]) *UtilityPane {
-	return &UtilityPane{contentPane: contentPane, onSettings: onSettings, indexLoading: indexLoading}
+// indexLoading 为真时在设置入口右侧显示索引中状态；canRunAsAdmin 决定
+// 选中条目是否显示管理员运行提示。
+func NewUtilityPane(contentPane *ContentPane, onSettings func(), indexLoading *ui.Signal[bool], canRunAsAdmin func(launcher.ContentItem) bool) *UtilityPane {
+	return &UtilityPane{contentPane: contentPane, onSettings: onSettings, indexLoading: indexLoading, canRunAsAdmin: canRunAsAdmin}
 }
 
 // View 建立工具栏：左侧固定设置入口及索引中状态，右侧动态快捷键提示。
@@ -83,13 +87,13 @@ func (pane *UtilityPane) hints() (label string, admin bool) {
 		id := string(item.Id)
 		switch {
 		case strings.HasPrefix(id, "app:"):
-			return locales.ContextRun(), true
+			return locales.ContextRun(), pane.canAdmin(item)
 		case strings.HasPrefix(id, "file:"):
 			return locales.Open(), false
 		case strings.HasPrefix(id, "clipboard:"):
 			return locales.ContextCopy(), false
 		case strings.HasPrefix(id, "bookmark:"):
-			return locales.Open(), false
+			return locales.Open(), pane.canAdmin(item)
 		case item.Id == launcher.ActionAddBookmark:
 			return locales.Add(), false
 		case strings.HasPrefix(id, "action:mode:"):
@@ -105,4 +109,13 @@ func (pane *UtilityPane) hints() (label string, admin bool) {
 		return locales.Search(), false
 	}
 	return locales.ContextRun(), false
+}
+
+// canAdmin 报告选中条目是否应显示 Ctrl+Enter 以管理员身份运行提示。
+// 没有外部判断时按旧行为只对应用搜索结果显示。
+func (pane *UtilityPane) canAdmin(item launcher.ContentItem) bool {
+	if pane.canRunAsAdmin != nil {
+		return pane.canRunAsAdmin(item)
+	}
+	return strings.HasPrefix(string(item.Id), "app:")
 }
