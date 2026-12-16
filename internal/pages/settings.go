@@ -1,0 +1,603 @@
+package pages
+
+import (
+	"slices"
+	"strings"
+
+	"fishlauncher/internal/design"
+	"fishlauncher/internal/files"
+	"fishlauncher/internal/icons"
+	"fishlauncher/internal/launcher"
+	"fishlauncher/locales"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// SettingsOptions 是设置页需要的数据与回调。窗口控制通过回调注入，页面不
+// 直接依赖具体窗口类型，方便在离屏测试里渲染。
+type SettingsOptions struct {
+	// AutoStartEnabled 读取系统当前的登录自启状态。
+	AutoStartEnabled func() bool
+	// SetAutoStart 启用或停用管理员权限的登录自启。
+	SetAutoStart func(bool) error
+	// InitialIgnoreRules 是忽略路径列表的初始条目及启用状态。
+	InitialIgnoreRules []files.IgnoreRule
+	// SetIgnoreRules 在用户勾选或删除忽略路径时保存并应用。
+	SetIgnoreRules func([]files.IgnoreRule)
+	// RebuildIndex 手动触发文件索引的完整重建。
+	RebuildIndex func()
+	// IndexLoading 表示文件索引正在加载或重建，用于禁用重建按钮并显示进度文案。
+	IndexLoading *ui.Signal[bool]
+	// Engines 是内置与自定义搜索引擎列表。
+	Engines *ui.Signal[[]launcher.SearchEngine]
+	// DefaultEngine 是当前默认搜索引擎的 Id。
+	DefaultEngine *ui.Signal[string]
+	// SetDefaultEngine 切换并保存默认搜索引擎。
+	SetDefaultEngine func(string)
+	// AddEngine 校验并添加自定义搜索引擎。
+	AddEngine func(name, url string) error
+	// DeleteEngine 删除指定自定义搜索引擎。
+	DeleteEngine func(string)
+	// Minimize / ToggleMaximize / Close 控制设置窗口。
+	Minimize       func()
+	ToggleMaximize func()
+	Close          func()
+	// Maximized 追踪窗口是否最大化，决定最大化按钮显示最大化还是还原图标。
+	Maximized *ui.Signal[bool]
+}
+
+// SettingsPane 是独立设置窗口的界面：自绘标题栏加可滚动的平铺设置项。
+type SettingsPane struct {
+	opts         SettingsOptions
+	autoStart    *ui.Signal[bool]
+	autoStartErr *ui.Signal[string]
+	// ignorePaths 是忽略路径列表中当前展示的目录名顺序。
+	ignorePaths *ui.Signal[[]string]
+	// ignoreEnabled 按小写路径保存每个忽略项的勾选信号；删除条目后移除。
+	ignoreEnabled map[string]*ui.Signal[bool]
+	// ignoreScroll 跟踪忽略路径列表的滚动位置；ignoreY 保存包含当前帧
+	// 尚未呈现的滚轮增量后的目标偏移，供 OnScroll 累加使用。
+	ignoreScroll *ui.ScrollState
+	ignoreY      float32
+	addingIgnore *ui.Signal[bool]
+	ignoreInput  *ui.Signal[string]
+	ignoreErr    *ui.Signal[string]
+	addingEngine *ui.Signal[bool]
+	engineName   *ui.Signal[string]
+	engineURL    *ui.Signal[string]
+	engineErr    *ui.Signal[string]
+}
+
+// NewSettingsPane 创建设置页面状态与信号。
+func NewSettingsPane(opts SettingsOptions) *SettingsPane {
+	if opts.Maximized == nil {
+		opts.Maximized = ui.NewSignal(false)
+	}
+	if opts.IndexLoading == nil {
+		opts.IndexLoading = ui.NewSignal(false)
+	}
+	paths := make([]string, 0, len(opts.InitialIgnoreRules))
+	enabled := make(map[string]*ui.Signal[bool], len(opts.InitialIgnoreRules))
+	for _, rule := range opts.InitialIgnoreRules {
+		path := strings.TrimSpace(rule.Path)
+		if path == "" {
+			continue
+		}
+		key := strings.ToLower(path)
+		if _, exists := enabled[key]; exists {
+			continue
+		}
+		paths = append(paths, path)
+		enabled[key] = ui.NewSignal(rule.Enabled)
+	}
+	return &SettingsPane{
+		opts:          opts,
+		autoStart:     ui.NewSignal(false),
+		autoStartErr:  ui.NewSignal(""),
+		ignorePaths:   ui.NewSignalFunc(paths, slices.Equal),
+		ignoreEnabled: enabled,
+		ignoreScroll:  ui.NewScrollState(),
+		addingIgnore:  ui.NewSignal(false),
+		ignoreInput:   ui.NewSignal(""),
+		ignoreErr:     ui.NewSignal(""),
+		addingEngine:  ui.NewSignal(false),
+		engineName:    ui.NewSignal(""),
+		engineURL:     ui.NewSignal(""),
+		engineErr:     ui.NewSignal(""),
+	}
+}
+
+// Refresh 在每次显示设置窗口前同步系统状态，并关闭上次未完成的添加表单。
+func (pane *SettingsPane) Refresh() {
+	if pane.opts.AutoStartEnabled != nil {
+		pane.autoStart.Set(pane.opts.AutoStartEnabled())
+	}
+	pane.autoStartErr.Set("")
+	pane.cancelAddIgnore()
+	pane.cancelAddEngine()
+}
+
+// View 建立设置窗口的根界面：固定标题栏在上，设置项平铺在滚动区域里。
+func (pane *SettingsPane) View() ui.Element {
+	pane.bindEffects()
+	return ui.Column().Style(design.SettingsRoot).Children(func() {
+		pane.titleBar()
+		ui.ScrollView().Style(design.SettingsScroll).Children(func() {
+			pane.startupSection()
+			pane.filterSection()
+			pane.engineSection()
+		})
+	})
+}
+
+// bindEffects 把设置项的开关变化接到外部回调。首次挂载只记录初始值，
+// 不重复写系统状态。
+func (pane *SettingsPane) bindEffects() {
+	firstAutoStart := true
+	suppressAutoStart := false
+	ui.Watch(
+		func() bool { return pane.autoStart.Get() },
+		func(enabled, _ bool) {
+			if firstAutoStart {
+				firstAutoStart = false
+				return
+			}
+			if suppressAutoStart {
+				suppressAutoStart = false
+				return
+			}
+			if pane.opts.SetAutoStart == nil {
+				return
+			}
+			if err := pane.opts.SetAutoStart(enabled); err != nil {
+				pane.autoStartErr.Set(err.Error())
+				// 失败时把开关拨回实际状态；下一次 Watch 只处理这次回拨。
+				suppressAutoStart = true
+				pane.autoStart.Set(!enabled)
+				return
+			}
+			pane.autoStartErr.Set("")
+		},
+	)
+	ui.Watch(
+		func() float32 { return pane.ignoreScroll.Y() },
+		func(y, _ float32) { pane.ignoreY = y },
+	)
+}
+
+// titleBar 是自绘标题栏：左侧标题，右侧最小化、最大化/还原、关闭按钮。
+func (pane *SettingsPane) titleBar() {
+	ui.Row().Style(design.SettingsTitleBar).DragWindow().Children(func() {
+		ui.Text(locales.Settings()).Style(design.SettingsTitle)
+		ui.Box().Style(style.Grow(1))
+		ui.Row().Style(design.SettingsWindowControls).Children(func() {
+			ui.Box().
+				Style(design.SettingsWindowButton).
+				Label(locales.WindowMinimize()).
+				OnClick(pane.minimize).
+				Children(func() {
+					ui.Icon(icons.WindowMinimize).Style(design.SettingsWindowIcon)
+				})
+			ui.Box().
+				Style(design.SettingsWindowButton).
+				MaximizeButton().
+				Label(func() string {
+					if pane.opts.Maximized.Get() {
+						return locales.WindowRestore()
+					}
+					return locales.WindowMaximize()
+				}).
+				OnClick(pane.toggleMaximize).
+				Children(func() {
+					ui.Dynamic(func() {
+						if pane.opts.Maximized.Get() {
+							ui.Icon(icons.WindowRestore).Style(design.SettingsWindowIcon)
+						} else {
+							ui.Icon(icons.WindowMaximize).Style(design.SettingsWindowIcon)
+						}
+					})
+				})
+			ui.Box().
+				Style(design.SettingsWindowCloseButton).
+				Group().
+				Label(locales.WindowClose()).
+				OnClick(pane.close).
+				Children(func() {
+					ui.Icon(icons.WindowClose).Style(design.SettingsWindowCloseIcon)
+				})
+		})
+	})
+}
+
+// startupSection 是开机自启动配置。
+func (pane *SettingsPane) startupSection() {
+	ui.Column().Style(design.SettingsSection).Children(func() {
+		ui.Text(locales.SettingsStartup()).Style(design.SettingsSectionTitle)
+		pane.switchRow(
+			locales.AutoStart(),
+			locales.AutoStartHint(),
+			pane.autoStart,
+			locales.AutoStart(),
+		)
+		ui.Show(
+			func() bool { return pane.autoStartErr.Get() != "" },
+			func() { ui.Text(pane.autoStartErr).Style(design.SettingsError) },
+		)
+	})
+}
+
+// filterSection 是文件搜索的忽略路径配置：可滚动列表内逐项勾选启用、
+// 支持删除与添加，下方提供手动重建索引入口。
+func (pane *SettingsPane) filterSection() {
+	ui.Column().Style(design.SettingsSection).Children(func() {
+		ui.Text(locales.SettingsIgnorePaths()).Style(design.SettingsSectionTitle)
+		ui.ScrollView().
+			TrackScroll(pane.ignoreScroll).
+			Style(design.SettingsIgnoreList).
+			OnScroll(pane.scrollIgnore).
+			Children(func() {
+				ui.For(
+					pane.ignorePaths,
+					func(path string) string { return strings.ToLower(path) },
+					func(path string) { pane.ignoreRow(path) },
+				)
+			})
+		ui.Text(locales.SettingsIgnoreHint()).Style(design.SettingsSectionHint)
+		ui.Show(
+			func() bool { return !pane.addingIgnore.Get() },
+			func() {
+				ui.Row().
+					Style(design.SettingsAddRow).
+					Label(locales.AddIgnorePath()).
+					OnClick(pane.startAddIgnore).
+					Children(func() {
+						ui.Icon(icons.Plus).Style(design.SettingsAddIcon)
+						ui.Text(locales.AddIgnorePath()).Style(design.SettingsAddText)
+					})
+			},
+		)
+		ui.Show(
+			func() bool { return pane.addingIgnore.Get() },
+			pane.addIgnoreForm,
+		)
+		ui.Row().Style(design.SettingsActionRow).Children(func() {
+			ui.Dynamic(func() {
+				loading := pane.opts.IndexLoading.Get()
+				label := locales.RebuildIndex()
+				if loading {
+					label = locales.RebuildingIndex()
+				}
+				ui.Button(label).Disabled(loading).OnClick(pane.rebuildIndex)
+			})
+		})
+	})
+}
+
+// scrollIgnore 由忽略路径列表自己消费滚轮和触控板滚动：滚到边界后也
+// 不再传给外层设置页。ignoreY 会累加当前帧内尚未呈现的滚轮增量。
+func (pane *SettingsPane) scrollIgnore(event ui.ScrollEvent) bool {
+	_, dy := event.Distance()
+	if dy == 0 {
+		return true
+	}
+	y := pane.ignoreY + dy
+	if maxY := pane.ignoreScroll.MaxY(); y > maxY {
+		y = maxY
+	}
+	if y < 0 {
+		y = 0
+	}
+	if y != pane.ignoreY {
+		pane.ignoreY = y
+		pane.ignoreScroll.ScrollTo(0, y)
+	}
+	return true
+}
+
+// addIgnoreForm 是添加忽略路径的内联表单。
+func (pane *SettingsPane) addIgnoreForm() {
+	ui.Column().Style(design.SettingsForm).Children(func() {
+		ui.Text(locales.IgnorePathLabel()).Style(design.FormHint)
+		input := ui.TextInput(pane.ignoreInput).
+			Placeholder(locales.IgnorePathPlaceholder()).
+			OnSubmit(pane.submitIgnore)
+		input.Label(locales.IgnorePathLabel())
+		input.Style(design.FormInput)
+		input.AutoFocus()
+		ui.Show(
+			func() bool { return pane.ignoreErr.Get() != "" },
+			func() { ui.Text(pane.ignoreErr).Style(design.FormError) },
+		)
+		ui.Row().Style(design.SettingsFormActions).Children(func() {
+			ui.Button(locales.Cancel()).OnClick(pane.cancelAddIgnore)
+			ui.PrimaryButton(locales.Add()).OnClick(pane.submitIgnore)
+		})
+	})
+}
+
+func (pane *SettingsPane) startAddIgnore() {
+	pane.ignoreInput.Set("")
+	pane.ignoreErr.Set("")
+	pane.addingIgnore.Set(true)
+}
+
+func (pane *SettingsPane) cancelAddIgnore() {
+	pane.addingIgnore.Set(false)
+	pane.ignoreInput.Set("")
+	pane.ignoreErr.Set("")
+}
+
+func (pane *SettingsPane) submitIgnore() {
+	path := strings.TrimSpace(pane.ignoreInput.Peek())
+	if path == "" {
+		pane.ignoreErr.Set(locales.IgnorePathRequired())
+		return
+	}
+	if strings.ContainsAny(path, `\/`) {
+		pane.ignoreErr.Set(locales.IgnorePathInvalid())
+		return
+	}
+	key := strings.ToLower(path)
+	for _, existing := range pane.ignorePaths.Peek() {
+		if strings.ToLower(existing) == key {
+			pane.ignoreErr.Set(locales.IgnorePathDuplicate())
+			return
+		}
+	}
+	paths := pane.ignorePaths.Peek()
+	next := make([]string, 0, len(paths)+1)
+	next = append(next, paths...)
+	next = append(next, path)
+	// 新添加的路径默认勾选启用并立即保存、重建文件索引。
+	pane.ignoreEnabled[key] = ui.NewSignal(true)
+	pane.ignorePaths.Set(next)
+	pane.addingIgnore.Set(false)
+	pane.ignoreInput.Set("")
+	pane.ignoreErr.Set("")
+	if pane.opts.SetIgnoreRules != nil {
+		pane.opts.SetIgnoreRules(pane.ignoreRules())
+	}
+}
+
+// ignoreRow 是忽略路径列表的一行：整行或复选框都可切换启用，右侧删除按钮
+// 移除该条目。勾选变化通过 Watch 保存并应用，首次挂载只记录初始值。
+func (pane *SettingsPane) ignoreRow(path string) {
+	checked := pane.ignoreEnabled[strings.ToLower(path)]
+	if checked == nil {
+		return
+	}
+	first := true
+	ui.Watch(
+		func() bool { return checked.Get() },
+		func(_, _ bool) {
+			if first {
+				first = false
+				return
+			}
+			if pane.opts.SetIgnoreRules != nil {
+				pane.opts.SetIgnoreRules(pane.ignoreRules())
+			}
+		},
+	)
+	ui.Row().
+		Style(design.SettingsIgnoreRow).
+		OnClick(func() { checked.Set(!checked.Peek()) }).
+		Children(func() {
+			ui.Checkbox(checked, "").Label(path)
+			ui.Text(path).Style(design.SettingsIgnorePath)
+			ui.Box().
+				Style(design.SettingsDeleteButton).
+				Label(locales.ContextDelete()).
+				OnClick(func() { pane.deleteIgnoreRule(path) }).
+				Children(func() {
+					ui.Icon(icons.Trash).Style(design.SettingsDeleteIcon)
+				})
+		})
+}
+
+// ignoreRules 由当前列表顺序和各项勾选状态生成规则列表。
+func (pane *SettingsPane) ignoreRules() []files.IgnoreRule {
+	paths := pane.ignorePaths.Peek()
+	rules := make([]files.IgnoreRule, 0, len(paths))
+	for _, path := range paths {
+		enabled := false
+		if signal := pane.ignoreEnabled[strings.ToLower(path)]; signal != nil {
+			enabled = signal.Peek()
+		}
+		rules = append(rules, files.IgnoreRule{Path: path, Enabled: enabled})
+	}
+	return rules
+}
+
+// deleteIgnoreRule 从列表移除一条忽略路径并通知外部保存与应用。
+func (pane *SettingsPane) deleteIgnoreRule(path string) {
+	key := strings.ToLower(path)
+	paths := pane.ignorePaths.Peek()
+	next := make([]string, 0, len(paths))
+	for _, item := range paths {
+		if strings.ToLower(item) != key {
+			next = append(next, item)
+		}
+	}
+	if len(next) == len(paths) {
+		return
+	}
+	pane.ignorePaths.Set(next)
+	delete(pane.ignoreEnabled, key)
+	if pane.opts.SetIgnoreRules != nil {
+		pane.opts.SetIgnoreRules(pane.ignoreRules())
+	}
+}
+
+// rebuildIndex 请求外部手动触发一次完整索引重建。
+func (pane *SettingsPane) rebuildIndex() {
+	if pane.opts.RebuildIndex != nil {
+		pane.opts.RebuildIndex()
+	}
+}
+
+// switchRow 是一行设置开关：左侧标题与说明，右侧 Switch。
+func (pane *SettingsPane) switchRow(title, hint string, on *ui.Signal[bool], label string) {
+	ui.Row().Style(design.SettingsRow).Children(func() {
+		ui.Column().Style(design.SettingsRowText).Children(func() {
+			ui.Text(title).Style(design.SettingsRowTitle)
+			ui.Text(hint).Style(design.SettingsRowHint)
+		})
+		ui.Switch(on, "").Label(label)
+	})
+}
+
+// engineSection 是搜索引擎配置：引擎列表、默认引擎选择与添加入口。
+func (pane *SettingsPane) engineSection() {
+	ui.Column().Style(design.SettingsSection).Children(func() {
+		ui.Text(locales.SettingsSearchEngines()).Style(design.SettingsSectionTitle)
+		if pane.opts.Engines != nil {
+			ui.For(pane.opts.Engines, func(engine launcher.SearchEngine) string {
+				return engine.Id
+			}, func(engine launcher.SearchEngine) {
+				pane.engineRow(engine)
+			})
+		}
+		ui.Show(
+			func() bool { return !pane.addingEngine.Get() },
+			func() {
+				ui.Row().
+					Style(design.SettingsAddRow).
+					Label(locales.AddSearchEngine()).
+					OnClick(pane.startAddEngine).
+					Children(func() {
+						ui.Icon(icons.Plus).Style(design.SettingsAddIcon)
+						ui.Text(locales.AddSearchEngine()).Style(design.SettingsAddText)
+					})
+			},
+		)
+		ui.Show(
+			func() bool { return pane.addingEngine.Get() },
+			pane.addEngineForm,
+		)
+	})
+}
+
+// engineRow 是一个搜索引擎条目：点击设为默认；右侧删除按钮对所有引擎
+// 显示，只剩最后一个引擎时禁用删除。
+func (pane *SettingsPane) engineRow(engine launcher.SearchEngine) {
+	ui.Row().
+		Style(design.EngineRow).
+		OnClick(func() {
+			if pane.opts.SetDefaultEngine != nil {
+				pane.opts.SetDefaultEngine(engine.Id)
+			}
+		}).
+		Children(func() {
+			iconElement(engine.Icon, engine.IconColor, design.EngineRowIcon)
+			ui.Column().Style(design.EngineRowText).Children(func() {
+				ui.Text(engine.Name).Style(design.EngineRowName)
+				ui.Text(engine.URL).Style(design.EngineRowURL)
+			})
+			ui.Show(
+				func() bool {
+					return pane.opts.DefaultEngine != nil && pane.opts.DefaultEngine.Get() == engine.Id
+				},
+				func() {
+					ui.Row().Style(design.EngineDefaultBadge).Children(func() {
+						ui.Icon(icons.Check).Style(design.EngineDefaultIcon)
+						ui.Text(locales.SettingsDefaultEngine()).Style(design.EngineDefaultText)
+					})
+				},
+			)
+			ui.Box().
+				Style(design.SettingsDeleteButton, style.Disabled(style.Opacity(0.35))).
+				Label(locales.ContextDelete()).
+				Disabled(func() bool {
+					if pane.opts.Engines == nil {
+						return true
+					}
+					return len(pane.opts.Engines.Get()) <= 1
+				}).
+				OnClick(func() {
+					if pane.opts.Engines != nil && len(pane.opts.Engines.Peek()) <= 1 {
+						return
+					}
+					if pane.opts.DeleteEngine != nil {
+						pane.opts.DeleteEngine(engine.Id)
+					}
+				}).
+				Children(func() {
+					ui.Icon(icons.Trash).Style(design.SettingsDeleteIcon)
+				})
+		})
+}
+
+// addEngineForm 是设置页内展开的添加搜索引擎表单。
+func (pane *SettingsPane) addEngineForm() {
+	ui.Column().Style(design.SettingsForm).Children(func() {
+		ui.Text(locales.EngineName()).Style(design.FormHint)
+		nameInput := ui.TextInput(pane.engineName).Placeholder(locales.EngineName())
+		nameInput.Label(locales.EngineName())
+		nameInput.Style(design.FormInput)
+		nameInput.AutoFocus()
+		ui.Text(locales.EngineURL()).Style(design.FormHint)
+		urlInput := ui.TextInput(pane.engineURL).
+			Placeholder(locales.EngineURL()).
+			OnSubmit(pane.submitEngine)
+		urlInput.Label(locales.EngineURL())
+		urlInput.Style(design.FormInput)
+		ui.Text(locales.EngineURLHint()).Style(design.FormHint)
+		ui.Show(
+			func() bool { return pane.engineErr.Get() != "" },
+			func() { ui.Text(pane.engineErr).Style(design.FormError) },
+		)
+		ui.Row().Style(design.SettingsFormActions).Children(func() {
+			ui.Button(locales.Cancel()).OnClick(pane.cancelAddEngine)
+			ui.PrimaryButton(locales.Add()).OnClick(pane.submitEngine)
+		})
+	})
+}
+
+func (pane *SettingsPane) startAddEngine() {
+	pane.engineName.Set("")
+	pane.engineURL.Set("")
+	pane.engineErr.Set("")
+	pane.addingEngine.Set(true)
+}
+
+func (pane *SettingsPane) cancelAddEngine() {
+	pane.addingEngine.Set(false)
+	pane.engineName.Set("")
+	pane.engineURL.Set("")
+	pane.engineErr.Set("")
+}
+
+func (pane *SettingsPane) submitEngine() {
+	if pane.opts.AddEngine == nil {
+		return
+	}
+	err := pane.opts.AddEngine(
+		strings.TrimSpace(pane.engineName.Peek()),
+		strings.TrimSpace(pane.engineURL.Peek()),
+	)
+	if err != nil {
+		pane.engineErr.Set(err.Error())
+		return
+	}
+	pane.cancelAddEngine()
+}
+
+func (pane *SettingsPane) minimize() {
+	if pane.opts.Minimize != nil {
+		pane.opts.Minimize()
+	}
+}
+
+func (pane *SettingsPane) toggleMaximize() {
+	if pane.opts.ToggleMaximize != nil {
+		pane.opts.ToggleMaximize()
+	}
+}
+
+func (pane *SettingsPane) close() {
+	if pane.opts.Close != nil {
+		pane.opts.Close()
+	}
+}

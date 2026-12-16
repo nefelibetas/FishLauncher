@@ -5,26 +5,19 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"log"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"fishlauncher/internal/design"
 	"fishlauncher/internal/icons"
 	"fishlauncher/internal/launcher"
 	"fishlauncher/locales"
-
-	"github.com/egoist/mygo/ui"
 )
 
-const customEnginePrefix = "custom:"
-
-// storedEngine 是自定义引擎落盘的最小字段；站点图标每次启动重新获取。
+// storedEngine 是自定义引擎落盘的最小字段；站点图标每次启动从站点地址获取。
 type storedEngine struct {
 	Id   string `json:"id"`
 	Name string `json:"name"`
@@ -74,7 +67,7 @@ func loadCustomEngines() []launcher.SearchEngine {
 func saveCustomEngines(engines []launcher.SearchEngine) {
 	stored := make([]storedEngine, 0, len(engines))
 	for _, engine := range engines {
-		if strings.HasPrefix(engine.Id, customEnginePrefix) {
+		if launcher.IsCustomEngine(engine.Id) {
 			stored = append(stored, storedEngine{Id: engine.Id, Name: engine.Name, URL: engine.URL})
 		}
 	}
@@ -106,34 +99,43 @@ func (l *FishLauncher) cancelAddEngine() {
 	}
 }
 
-// addSearchEngine 校验并追加一个自定义引擎，随后异步获取站点图标。
-func (l *FishLauncher) addSearchEngine(name, template string) error {
+// buildSearchEngine 校验名称与搜索地址模板并构造自定义引擎；existing 用来
+// 拒绝重复的搜索地址。
+func buildSearchEngine(name, template string, existing []launcher.SearchEngine) (launcher.SearchEngine, error) {
 	name = strings.TrimSpace(name)
 	template = strings.TrimSpace(template)
 	if name == "" {
-		return errors.New(locales.EngineNameRequired())
+		return launcher.SearchEngine{}, errors.New(locales.EngineNameRequired())
 	}
 	if !validEngineURL(template) {
-		return errors.New(locales.EngineURLInvalid())
+		return launcher.SearchEngine{}, errors.New(locales.EngineURLInvalid())
 	}
 	if !strings.Contains(template, "%s") {
-		return errors.New(locales.EngineURLTemplate())
+		return launcher.SearchEngine{}, errors.New(locales.EngineURLTemplate())
 	}
 	if !strings.HasPrefix(template, "http://") && !strings.HasPrefix(template, "https://") {
-		return errors.New(locales.EngineURLInvalid())
+		return launcher.SearchEngine{}, errors.New(locales.EngineURLInvalid())
 	}
-	engines := l.Engines.Peek()
-	for _, engine := range engines {
+	for _, engine := range existing {
 		if strings.EqualFold(strings.TrimSpace(engine.URL), template) {
-			return errors.New(locales.EngineDuplicate())
+			return launcher.SearchEngine{}, errors.New(locales.EngineDuplicate())
 		}
 	}
-	engine := launcher.SearchEngine{
+	return launcher.SearchEngine{
 		Id:        customEngineId(template),
 		Name:      name,
 		URL:       template,
 		Icon:      icons.Web,
 		IconColor: design.Accent,
+	}, nil
+}
+
+// addSearchEngine 校验并追加一个自定义引擎，随后异步获取站点图标。
+func (l *FishLauncher) addSearchEngine(name, template string) error {
+	engines := l.Engines.Peek()
+	engine, err := buildSearchEngine(name, template, engines)
+	if err != nil {
+		return err
 	}
 	next := make([]launcher.SearchEngine, 0, len(engines)+1)
 	next = append(next, engines...)
@@ -150,10 +152,75 @@ func (l *FishLauncher) addSearchEngine(name, template string) error {
 	return nil
 }
 
+// addEngineFromSettings 在设置窗口里校验并追加自定义引擎；不改当前默认
+// 引擎，用户可以在列表里点选。
+func (l *FishLauncher) addEngineFromSettings(name, template string) error {
+	engines := l.Engines.Peek()
+	engine, err := buildSearchEngine(name, template, engines)
+	if err != nil {
+		return err
+	}
+	next := make([]launcher.SearchEngine, 0, len(engines)+1)
+	next = append(next, engines...)
+	next = append(next, engine)
+	l.Engines.Set(next)
+	saveCustomEngines(next)
+	go l.fetchEngineIcon(engine)
+	return nil
+}
+
+// deleteEngineFromSettings 删除内置或自定义引擎；内置引擎的删除记入
+// settings.json，自定义引擎从 search-engines.json 移除。至少保留一个引擎，
+// 如果删掉的是当前默认引擎，则回退到剩余列表的第一个并保存。
+func (l *FishLauncher) deleteEngineFromSettings(id string) {
+	engines := l.Engines.Peek()
+	if len(engines) <= 1 {
+		return
+	}
+	next := make([]launcher.SearchEngine, 0, len(engines))
+	for _, engine := range engines {
+		if engine.Id != id {
+			next = append(next, engine)
+		}
+	}
+	if len(next) == len(engines) {
+		return
+	}
+	l.Engines.Set(next)
+	if launcher.IsCustomEngine(id) {
+		saveCustomEngines(next)
+	} else {
+		known := false
+		for _, deleted := range l.settings.DeletedEngines {
+			if deleted == id {
+				known = true
+				break
+			}
+		}
+		if !known {
+			l.settings.DeletedEngines = append(l.settings.DeletedEngines, id)
+			saveSettings(l.settings)
+		}
+	}
+	if l.SearchEngine.Peek() == id || l.settings.SearchEngine == id {
+		l.setDefaultEngine(next[0].Id)
+	}
+}
+
+// hasSearchEngine 报告 engines 里是否存在 id 对应的引擎。
+func hasSearchEngine(engines []launcher.SearchEngine, id string) bool {
+	for _, engine := range engines {
+		if engine.Id == id {
+			return true
+		}
+	}
+	return false
+}
+
 // customEngineId 由搜索地址生成稳定 ID，地址重复时 ID 也重复。
 func customEngineId(template string) string {
 	sum := sha256.Sum256([]byte(strings.TrimSpace(template)))
-	return customEnginePrefix + hex.EncodeToString(sum[:8])
+	return launcher.CustomEnginePrefix + hex.EncodeToString(sum[:8])
 }
 
 func validEngineURL(template string) bool {
@@ -161,13 +228,11 @@ func validEngineURL(template string) bool {
 	return err == nil && parsed.Host != "" && (parsed.Scheme == "http" || parsed.Scheme == "https")
 }
 
-// refreshCustomEngineIcons 为自定义引擎重新获取站点图标；已保存的引擎在
-// 每次启动后都会刷新一次。
-func (l *FishLauncher) refreshCustomEngineIcons() {
+// refreshEngineIcons 为全部引擎（内置与自定义）异步获取站点图标，替换
+// 启动时的通用占位图标。
+func (l *FishLauncher) refreshEngineIcons() {
 	for _, engine := range l.Engines.Peek() {
-		if strings.HasPrefix(engine.Id, customEnginePrefix) {
-			go l.fetchEngineIcon(engine)
-		}
+		go l.fetchEngineIcon(engine)
 	}
 }
 
@@ -194,42 +259,5 @@ func (l *FishLauncher) fetchEngineIcon(engine launcher.SearchEngine) {
 	})
 }
 
-// fetchSiteIcon 依次尝试站点根目录常见的 favicon 文件。只接受可解码的
-// PNG/JPEG/GIF/WebP 等；ICO 解不出来时返回 nil，由调用方保留网络图标。
-func fetchSiteIcon(template string) ui.ImageSource {
-	parsed, err := url.Parse(strings.ReplaceAll(template, "%s", ""))
-	if err != nil || parsed.Host == "" {
-		return nil
-	}
-	scheme := parsed.Scheme
-	if scheme == "" {
-		scheme = "https"
-	}
-	base := scheme + "://" + parsed.Host
-	candidates := []string{
-		base + "/favicon.ico",
-		base + "/favicon.png",
-		base + "/apple-touch-icon.png",
-	}
-	client := &http.Client{Timeout: 5 * time.Second}
-	for _, candidate := range candidates {
-		request, err := http.NewRequest(http.MethodGet, candidate, nil)
-		if err != nil {
-			continue
-		}
-		request.Header.Set("User-Agent", "Mozilla/5.0 FishLauncher")
-		response, err := client.Do(request)
-		if err != nil {
-			continue
-		}
-		data, readErr := io.ReadAll(io.LimitReader(response.Body, 1<<20))
-		response.Body.Close()
-		if readErr != nil || response.StatusCode/100 != 2 {
-			continue
-		}
-		if icon, err := ui.DecodeImage(data); err == nil {
-			return icon
-		}
-	}
-	return nil
-}
+// fetchSiteIcon 移至 favicon.go：支持 ICO 解码、首页 <link rel="icon"> 发现
+// 与常见 favicon 路径回退。

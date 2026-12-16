@@ -19,23 +19,34 @@ type SearchEngine struct {
 	Name string
 	// URL 是搜索地址模板，"%s" 处填入 URL 编码后的关键词。
 	URL string
-	// Icon 是引擎图标：内置引擎是 SVG，自定义引擎可能是站点图标位图。
+	// Icon 是引擎图标：启动时先用通用网络图标占位，异步从引擎站点地址
+	// 获取 favicon 后替换为站点图标位图。
 	Icon ui.ImageSource
-	// IconColor 是 SVG 图标的颜色；位图保留自身颜色，忽略它。
+	// IconColor 是 SVG 占位图标的颜色；位图保留自身颜色，忽略它。
 	IconColor style.Color
 }
 
 // DefaultSearchEngineId 是首次启动时选中的搜索引擎。
 const DefaultSearchEngineId = "bing"
 
+// CustomEnginePrefix 是自定义搜索引擎 Id 的前缀；它同时用于区分内置引擎
+// 与落盘的自定义引擎。
+const CustomEnginePrefix = "custom:"
+
+// IsCustomEngine 报告引擎 Id 是否属于自定义搜索引擎。
+func IsCustomEngine(id string) bool {
+	return strings.HasPrefix(id, CustomEnginePrefix)
+}
+
 // BuiltinSearchEngines 返回内置搜索引擎。每次都返回一份新的切片，调用方
-// 可以安全地追加自定义引擎。
+// 可以安全地追加自定义引擎。图标先用通用占位图标，启动后从各自站点地址
+// 获取 favicon；不在二进制里内嵌品牌图标。
 func BuiltinSearchEngines() []SearchEngine {
 	return []SearchEngine{
-		{Id: "bing", Name: "必应", URL: "https://www.bing.com/search?q=%s", Icon: icons.Bing, IconColor: design.BrandBing},
-		{Id: "baidu", Name: "百度", URL: "https://www.baidu.com/s?wd=%s", Icon: icons.Baidu, IconColor: design.BrandBaidu},
-		{Id: "google", Name: "Google", URL: "https://www.google.com/search?q=%s", Icon: icons.Google, IconColor: design.BrandGoogle},
-		{Id: "duckduckgo", Name: "DuckDuckGo", URL: "https://duckduckgo.com/?q=%s", Icon: icons.DuckDuckGo, IconColor: design.BrandDuckDuckGo},
+		{Id: "bing", Name: "必应", URL: "https://www.bing.com/search?q=%s", Icon: icons.Web, IconColor: design.Accent},
+		{Id: "baidu", Name: "百度", URL: "https://www.baidu.com/s?wd=%s", Icon: icons.Web, IconColor: design.Accent},
+		{Id: "google", Name: "Google", URL: "https://www.google.com/search?q=%s", Icon: icons.Web, IconColor: design.Accent},
+		{Id: "duckduckgo", Name: "DuckDuckGo", URL: "https://duckduckgo.com/?q=%s", Icon: icons.Web, IconColor: design.Accent},
 	}
 }
 

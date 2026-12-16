@@ -48,3 +48,14 @@ func IsElevated() bool {
 func RelaunchElevated() bool {
 	return relaunchElevated()
 }
+
+// AutostartEnabled 报告登录时以管理员权限自动启动的计划任务是否已注册。
+func AutostartEnabled() bool {
+	return autostartEnabled()
+}
+
+// SetAutostart 启用或停用登录时以管理员权限自动启动（Windows 计划任务，
+// 以最高权限运行）。
+func SetAutostart(enabled bool) error {
+	return setAutostart(enabled)
+}

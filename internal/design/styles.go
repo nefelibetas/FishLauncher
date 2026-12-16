@@ -482,4 +482,290 @@ var (
 		style.Gap(SpaceSM),
 		style.Padding(SpaceXS, 0),
 	)
+
+	// SettingsRoot 是设置窗口的根布局：普通不透明窗口，内容平铺在可滚动
+	// 区域里，不使用亚克力面板的半透明背景。
+	SettingsRoot = style.Of(
+		style.Direction(style.Vertical),
+		style.Width(style.Fill),
+		style.Height(style.Fill),
+		style.Background(Background),
+		style.TextColor(Text),
+	)
+	// SettingsTitleBar 是自绘标题栏：整行可拖动窗口，右侧放窗口按钮。
+	SettingsTitleBar = style.Of(
+		style.Direction(style.Horizontal),
+		style.Width(style.Fill),
+		style.Height(WindowTitleBarHeight),
+		style.Align(style.Center),
+		style.Padding(0, 0, 0, SpaceLG),
+		style.NoShrink(true),
+	)
+	// SettingsTitle 是标题栏中的窗口标题。
+	SettingsTitle = style.Of(
+		style.FontSize(FontBody),
+		style.TextColor(Text),
+	)
+	// SettingsWindowControls 是标题栏右侧的窗口按钮组。
+	SettingsWindowControls = style.Of(
+		style.Direction(style.Horizontal),
+		style.Height(style.Fill),
+		style.Align(style.Center),
+	)
+	// SettingsWindowButton 是自绘的最小化与最大化/还原按钮。
+	SettingsWindowButton = style.Of(
+		style.Direction(style.Horizontal),
+		style.Align(style.Center),
+		style.Justify(style.Center),
+		style.Width(WindowButtonWidth),
+		style.Height(WindowTitleBarHeight),
+		style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(SurfaceHover)),
+		style.Focused(style.Background(SurfaceHover)),
+		MotionColors,
+	)
+	// SettingsWindowCloseButton 是关闭按钮：悬停时显示标准红色底。
+	SettingsWindowCloseButton = style.Of(
+		style.Direction(style.Horizontal),
+		style.Align(style.Center),
+		style.Justify(style.Center),
+		style.Width(WindowButtonWidth),
+		style.Height(WindowTitleBarHeight),
+		style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(WindowCloseHover)),
+		style.Focused(style.Background(WindowCloseHover)),
+		MotionColors,
+	)
+	// SettingsWindowIcon 是窗口按钮中的图标。
+	SettingsWindowIcon = style.Of(
+		style.Width(WindowButtonIcon),
+		style.Height(WindowButtonIcon),
+		style.TextColor(Text),
+	)
+	// SettingsWindowCloseIcon 是关闭按钮图标：悬停红色底时转为白色。
+	SettingsWindowCloseIcon = style.Of(
+		style.Width(WindowButtonIcon),
+		style.Height(WindowButtonIcon),
+		style.TextColor(Text),
+		style.GroupHover(style.TextColor(style.RGBA(255, 255, 255, 1))),
+	)
+	// SettingsScroll 是设置页面的滚动区域。
+	SettingsScroll = style.Of(
+		style.Width(style.Fill),
+		style.Grow(1),
+		style.MinHeight(0),
+		style.Padding(SpaceXL, SpaceXL),
+	)
+	// SettingsSection 是设置页面里的一个分组，直接平铺，不套卡片。
+	SettingsSection = style.Of(
+		style.Direction(style.Vertical),
+		style.Width(style.Fill),
+		style.Gap(SpaceXS),
+	)
+	// SettingsSectionTitle 是分组标题。
+	SettingsSectionTitle = style.Of(
+		style.FontSize(FontCaption),
+		style.TextColor(TextMuted),
+		style.FontWeight(style.Bold),
+		style.Padding(SpaceSM, 0, SpaceXS, SpaceXS),
+	)
+	// SettingsRow 是一行设置项：左侧标题和说明，右侧控件。
+	SettingsRow = style.Of(
+		style.Direction(style.Horizontal),
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Gap(SpaceMD),
+		style.Padding(SpaceSM, SpaceSM),
+		style.MinHeight(RowMinHeight),
+		style.Radius(RadiusMedium),
+	)
+	// SettingsRowText 是设置项左侧的标题与说明。
+	SettingsRowText = style.Of(
+		style.Direction(style.Vertical),
+		style.Grow(1),
+		style.MinWidth(0),
+		style.Gap(2),
+	)
+	// SettingsRowTitle 是设置项标题。
+	SettingsRowTitle = style.Of(
+		style.FontSize(FontBody),
+		style.TextColor(Text),
+	)
+	// SettingsRowHint 是设置项说明。
+	SettingsRowHint = style.Of(
+		style.FontSize(FontCaption),
+		style.TextColor(TextMuted),
+	)
+	// SettingsError 是设置项失败时的提示。
+	SettingsError = style.Of(
+		style.FontSize(FontCaption),
+		style.TextColor(Danger),
+		style.Padding(SpaceXS, SpaceSM),
+	)
+	// SettingsSectionHint 是分组末尾的补充说明。
+	SettingsSectionHint = style.Of(
+		style.FontSize(FontCaption),
+		style.TextColor(TextMuted),
+		style.Padding(0, SpaceSM),
+	)
+	// SettingsIgnoreList 是忽略路径列表的可滚动容器。
+	SettingsIgnoreList = style.Of(
+		style.Width(style.Fill),
+		style.Height(IgnoreListHeight),
+		style.Padding(SpaceXS, SpaceSM),
+		style.BorderWidth(1),
+		style.BorderColor(Border),
+		style.Radius(RadiusMedium),
+	)
+	// SettingsIgnoreRow 是忽略路径列表中的一行：复选框、路径名、删除按钮。
+	SettingsIgnoreRow = style.Of(
+		style.Direction(style.Horizontal),
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Gap(SpaceSM),
+		style.Padding(SpaceXS, SpaceXS),
+		style.MinHeight(34),
+		style.Radius(RadiusSmall),
+		style.Hover(style.Background(RowHover)),
+		style.Cursor(style.CursorPointer),
+		MotionColors,
+	)
+	// SettingsIgnorePath 是忽略路径行的目录名。
+	SettingsIgnorePath = style.Of(
+		style.FontSize(FontBody),
+		style.TextColor(Text),
+		style.Grow(1),
+		style.MinWidth(0),
+		style.SingleLine(true),
+	)
+	// SettingsActionRow 是忽略路径列表下方操作按钮的行。
+	SettingsActionRow = style.Of(
+		style.Direction(style.Horizontal),
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Padding(SpaceSM, SpaceSM),
+	)
+
+	// EngineRow 是设置页的搜索引擎行：图标、名称与地址、默认标记、删除按钮。
+	EngineRow = style.Of(
+		style.Direction(style.Horizontal),
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Gap(SpaceMD),
+		style.Padding(SpaceSM, SpaceSM),
+		style.MinHeight(RowMinHeight),
+		style.Radius(RadiusMedium),
+		style.TextColor(Text),
+		style.Hover(style.Background(RowHover)),
+		style.Focused(style.Background(RowHover)),
+		style.Cursor(style.CursorPointer),
+		MotionColors,
+	)
+	// EngineRowIcon 是搜索引擎行的图标。
+	EngineRowIcon = style.Of(
+		style.Width(IconRow),
+		style.Height(IconRow),
+		style.NoShrink(true),
+	)
+	// EngineRowText 是引擎名称和地址。
+	EngineRowText = style.Of(
+		style.Direction(style.Vertical),
+		style.Grow(1),
+		style.MinWidth(0),
+		style.Gap(2),
+	)
+	// EngineRowName 是引擎名称。
+	EngineRowName = style.Of(
+		style.FontSize(FontBody),
+		style.TextColor(Text),
+		style.SingleLine(true),
+	)
+	// EngineRowURL 是引擎搜索地址。
+	EngineRowURL = style.Of(
+		style.FontSize(FontCaption),
+		style.TextColor(TextMuted),
+		style.SingleLine(true),
+	)
+	// EngineDefaultBadge 是“默认”标记：勾选图标加文字。
+	EngineDefaultBadge = style.Of(
+		style.Direction(style.Horizontal),
+		style.Align(style.Center),
+		style.Gap(SpaceXS),
+		style.NoShrink(true),
+	)
+	// EngineDefaultIcon 是默认标记的勾选图标。
+	EngineDefaultIcon = style.Of(
+		style.Width(14),
+		style.Height(14),
+		style.TextColor(Accent),
+	)
+	// EngineDefaultText 是默认标记的文字。
+	EngineDefaultText = style.Of(
+		style.FontSize(FontCaption),
+		style.TextColor(Accent),
+	)
+	// SettingsDeleteButton 是搜索引擎删除按钮。
+	SettingsDeleteButton = style.Of(
+		style.Direction(style.Horizontal),
+		style.Align(style.Center),
+		style.Justify(style.Center),
+		style.Width(28),
+		style.Height(28),
+		style.NoShrink(true),
+		style.Radius(RadiusSmall),
+		style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(RowSelected)),
+		MotionColors,
+	)
+	// SettingsDeleteIcon 是删除按钮中的图标。
+	SettingsDeleteIcon = style.Of(
+		style.Width(WindowButtonIcon),
+		style.Height(WindowButtonIcon),
+		style.TextColor(TextMuted),
+	)
+	// SettingsAddRow 是“添加搜索引擎”入口，和引擎行同样的平铺样式。
+	SettingsAddRow = style.Of(
+		style.Direction(style.Horizontal),
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Gap(SpaceSM),
+		style.Padding(SpaceSM, SpaceSM),
+		style.MinHeight(RowMinHeight),
+		style.Radius(RadiusMedium),
+		style.TextColor(Accent),
+		style.Hover(style.Background(RowHover)),
+		style.Focused(style.Background(RowHover)),
+		style.Cursor(style.CursorPointer),
+		MotionColors,
+	)
+	// SettingsAddIcon 是添加入口的加号图标。
+	SettingsAddIcon = style.Of(
+		style.Width(16),
+		style.Height(16),
+		style.TextColor(Accent),
+	)
+	// SettingsAddText 是添加入口的文本。
+	SettingsAddText = style.Of(
+		style.FontSize(FontBody),
+		style.TextColor(Accent),
+	)
+	// SettingsForm 是设置页内展开的添加引擎表单。
+	SettingsForm = style.Of(
+		style.Direction(style.Vertical),
+		style.Width(style.Fill),
+		style.Gap(SpaceSM),
+		style.Padding(SpaceMD, SpaceMD),
+		style.Margin(SpaceXS, 0, 0, 0),
+		style.Radius(RadiusMedium),
+		style.BorderWidth(1),
+		style.BorderColor(Border),
+	)
+	// SettingsFormActions 是表单按钮行。
+	SettingsFormActions = style.Of(
+		style.Direction(style.Horizontal),
+		style.Width(style.Fill),
+		style.Justify(style.End),
+		style.Gap(SpaceSM),
+		style.PaddingTop(SpaceXS),
+	)
 )

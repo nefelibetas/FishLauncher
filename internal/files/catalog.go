@@ -103,7 +103,7 @@ func NewCatalog(post func(func()), options ...FilterOptions) *Catalog {
 	}
 	var filter FilterOptions
 	if len(options) > 0 {
-		filter = options[0]
+		filter = FilterOptions{IgnorePaths: normalizeIgnorePaths(options[0].IgnorePaths)}
 	}
 	return &Catalog{
 		Loading:      ui.NewSignal(false),
@@ -118,12 +118,13 @@ func NewCatalog(post func(func()), options ...FilterOptions) *Catalog {
 // ApplyFilterOptions 更新目录排除规则并重新加载索引。规则没变时什么也
 // 不做；正在加载时，本次结果会被丢弃，完成后自动按新规则重新加载。
 func (catalog *Catalog) ApplyFilterOptions(options FilterOptions) {
+	normalized := FilterOptions{IgnorePaths: normalizeIgnorePaths(options.IgnorePaths)}
 	catalog.mu.Lock()
-	if catalog.filter == options {
+	if filterOptionsEqual(catalog.filter, normalized) {
 		catalog.mu.Unlock()
 		return
 	}
-	catalog.filter = options
+	catalog.filter = normalized
 	catalog.volumes = nil
 	catalog.dirty = true
 	catalog.generation++
@@ -131,8 +132,19 @@ func (catalog *Catalog) ApplyFilterOptions(options FilterOptions) {
 	catalog.Load()
 }
 
-// Load 异步枚举所有 NTFS 卷、扫描 MFT 并构建索引。
+// Load 异步枚举所有 NTFS 卷、扫描 MFT 并构建索引；数据库缓存有效时优先
+// 使用缓存并用 USN Journal 补差。
 func (catalog *Catalog) Load() {
+	catalog.load(false)
+}
+
+// Rebuild 丢弃数据库缓存，强制从 MFT 重新扫描所有卷并重建索引。正在
+// 加载时忽略本次调用。
+func (catalog *Catalog) Rebuild() {
+	catalog.load(true)
+}
+
+func (catalog *Catalog) load(force bool) {
 	if catalog.Loading.Peek() {
 		return
 	}
@@ -142,7 +154,17 @@ func (catalog *Catalog) Load() {
 	options := catalog.filter
 	catalog.mu.RUnlock()
 	go func() {
-		built, dirty, err := catalog.loadAll(options)
+		var (
+			built []*volumeState
+			dirty bool
+			err   error
+		)
+		if force {
+			built, err = catalog.rebuildAll(options)
+			dirty = err == nil
+		} else {
+			built, dirty, err = catalog.loadAll(options)
+		}
 		key := ""
 		if err != nil {
 			log.Print("load file index: ", err)
@@ -153,7 +175,7 @@ func (catalog *Catalog) Load() {
 		}
 		catalog.post(func() {
 			catalog.mu.Lock()
-			stale := catalog.filter != options
+			stale := !filterOptionsEqual(catalog.filter, options)
 			if err == nil && !stale {
 				catalog.volumes = built
 				catalog.dirty = dirty
@@ -164,6 +186,14 @@ func (catalog *Catalog) Load() {
 				if err == nil {
 					catalog.Version.Set(catalog.Version.Peek() + 1)
 					catalog.watchOnce.Do(func() { go catalog.watch() })
+					if force {
+						// 手动重建后立即落盘，避免下次启动又读回旧缓存。
+						go func() {
+							if saveErr := catalog.Save(); saveErr != nil {
+								log.Printf("save rebuilt file index: %v", saveErr)
+							}
+						}()
+					}
 				}
 				catalog.Error.Set(key)
 			}
@@ -201,6 +231,30 @@ func (catalog *Catalog) scanAll() ([]*volumeState, error) {
 	catalog.mu.RLock()
 	options := catalog.filter
 	catalog.mu.RUnlock()
+	built := make([]*volumeState, 0, len(volumes))
+	for _, volume := range volumes {
+		if volume.MountPoint == "" {
+			continue
+		}
+		state, err := scanVolumeState(source, volume, options)
+		if err != nil {
+			return nil, err
+		}
+		built = append(built, state)
+	}
+	return built, nil
+}
+
+// rebuildAll 忽略数据库缓存，对所有卷做一次全量 MFT 扫描。
+func (catalog *Catalog) rebuildAll(options FilterOptions) ([]*volumeState, error) {
+	source, err := catalog.ensureScanner()
+	if err != nil {
+		return nil, err
+	}
+	volumes, err := source.Volumes()
+	if err != nil {
+		return nil, err
+	}
 	built := make([]*volumeState, 0, len(volumes))
 	for _, volume := range volumes {
 		if volume.MountPoint == "" {

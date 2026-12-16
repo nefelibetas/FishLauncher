@@ -10,9 +10,15 @@ import (
 	"fishlauncher/internal/files"
 )
 
-// storedSettings 是用户配置中与文件索引过滤相关的部分。
+// storedSettings 是 settings.json 的全部用户配置。
 type storedSettings struct {
-	FileFilter files.FilterOptions `json:"fileFilter"`
+	// IgnoreRules 是文件搜索的忽略路径列表及各自启用状态；nil 表示从未
+	// 保存过，调用方会填入内置默认清单；空切片表示用户已删除全部条目。
+	IgnoreRules []files.IgnoreRule `json:"ignorePaths"`
+	// SearchEngine 是默认搜索引擎的 Id；空字符串表示使用内置默认值。
+	SearchEngine string `json:"searchEngine,omitempty"`
+	// DeletedEngines 记录被用户删除的内置搜索引擎 Id，启动时过滤掉。
+	DeletedEngines []string `json:"deletedEngines,omitempty"`
 }
 
 func settingsFile() string {
@@ -23,27 +29,27 @@ func settingsFile() string {
 	return filepath.Join(dir, "FishLauncher", "settings.json")
 }
 
-// loadFileFilterOptions 读取用户选择的可选目录排除规则；文件不存在或损坏时
-// 使用默认值（两个可选规则都不启用）。
-func loadFileFilterOptions() files.FilterOptions {
+// loadSettings 读取用户设置；文件不存在或损坏时返回零值，忽略路径保持 nil
+// 以便调用方填入内置默认清单，默认搜索引擎使用内置默认值。
+func loadSettings() storedSettings {
 	data, err := os.ReadFile(settingsFile())
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			log.Print("read settings: ", err)
 		}
-		return files.FilterOptions{}
+		return storedSettings{}
 	}
-	var stored storedSettings
-	if err := json.Unmarshal(data, &stored); err != nil {
+	var settings storedSettings
+	if err := json.Unmarshal(data, &settings); err != nil {
 		log.Print("parse settings: ", err)
-		return files.FilterOptions{}
+		return storedSettings{}
 	}
-	return stored.FileFilter
+	return settings
 }
 
-// saveFileFilterOptions 保存用户选择的可选目录排除规则。
-func saveFileFilterOptions(options files.FilterOptions) {
-	data, err := json.MarshalIndent(storedSettings{FileFilter: options}, "", "\t")
+// saveSettings 把完整用户配置写回 settings.json。
+func saveSettings(settings storedSettings) {
+	data, err := json.MarshalIndent(settings, "", "\t")
 	if err != nil {
 		log.Print("encode settings: ", err)
 		return

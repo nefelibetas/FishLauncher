@@ -197,7 +197,7 @@ func TestDatabaseFallbackOnCorruptionAndJournalReset(t *testing.T) {
 	// 过滤规则变化后旧数据库不再匹配，必须重新扫描。
 	save()
 	scanCalls = 0
-	catalog = NewCatalog(nil, FilterOptions{ExcludeSystemDirs: true})
+	catalog = NewCatalog(nil, FilterOptions{IgnorePaths: []string{"windows"}})
 	catalog.databasePath = databasePath
 	catalog.scanner = fakeScanner{
 		volumes:   []ntfs.Volume{volume},

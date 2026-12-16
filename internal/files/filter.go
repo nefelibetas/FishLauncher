@@ -1,30 +1,114 @@
 package files
 
-import "strings"
+import (
+	"hash/fnv"
+	"io"
+	"sort"
+	"strings"
+)
 
 // FlagDirectory 是 RawEntry.Flags 和 Entry.EntryFlags 中的目录标志，
 // 与 native ntfs.Entry.Flags bit 0 保持一致。
 const FlagDirectory uint16 = 1
 
-// FilterOptions 控制可选的目录排除规则；零值表示不启用任何可选规则。
-// NTFS 元数据与 Windows 更新残留目录始终排除，不受这里影响。
-type FilterOptions struct {
-	// ExcludeSystemDirs 跳过 Windows、Program Files、ProgramData、AppData
-	// 等系统目录。
-	ExcludeSystemDirs bool `json:"excludeSystemDirs"`
-	// ExcludeDevCaches 跳过 .git、node_modules、target、venv 等开发缓存目录。
-	ExcludeDevCaches bool `json:"excludeDevCaches"`
+// IgnoreRule 是一条可选的目录忽略规则：Path 是目录名（匹配时忽略大小写，
+// 任意层级生效），Enabled 表示用户是否勾选启用。
+type IgnoreRule struct {
+	Path    string `json:"path"`
+	Enabled bool   `json:"enabled"`
 }
 
-func (options FilterOptions) mask() uint32 {
-	var mask uint32
-	if options.ExcludeSystemDirs {
-		mask |= 1 << 0
+// defaultIgnorePaths 是内置的可选忽略目录清单，顺序固定，设置页按此顺序
+// 展示；默认全部不启用。
+var defaultIgnorePaths = []string{
+	"Windows",
+	"Program Files",
+	"Program Files (x86)",
+	"ProgramData",
+	"AppData",
+	"System Volume Information",
+	"Recovery",
+	"PerfLogs",
+	"MSOCache",
+	"Config.Msi",
+	"Documents and Settings",
+	".git",
+	".venv",
+	"venv",
+	"__pycache__",
+	"node_modules",
+	"target",
+	"OneDriveTemp",
+}
+
+// DefaultIgnoreRules 返回内置的可选忽略目录清单，每项默认未启用。
+func DefaultIgnoreRules() []IgnoreRule {
+	rules := make([]IgnoreRule, len(defaultIgnorePaths))
+	for i, path := range defaultIgnorePaths {
+		rules[i] = IgnoreRule{Path: path}
 	}
-	if options.ExcludeDevCaches {
-		mask |= 1 << 1
+	return rules
+}
+
+// FilterOptions 是实际生效的可选目录忽略规则集合。IgnorePaths 是启用的
+// 目录名（忽略大小写，任意层级匹配）；零值表示不启用任何可选规则。
+// NTFS 元数据与 Windows 更新残留目录始终排除，不受这里影响。
+type FilterOptions struct {
+	IgnorePaths []string
+}
+
+// FilterOptionsFromRules 把设置页的规则列表转换成实际过滤选项，只收集
+// 已启用的目录名并做去重、小写归一和排序。
+func FilterOptionsFromRules(rules []IgnoreRule) FilterOptions {
+	paths := make([]string, 0, len(rules))
+	for _, rule := range rules {
+		if rule.Enabled {
+			paths = append(paths, rule.Path)
+		}
 	}
-	return mask
+	return FilterOptions{IgnorePaths: normalizeIgnorePaths(paths)}
+}
+
+func normalizeIgnorePaths(paths []string) []string {
+	seen := make(map[string]struct{}, len(paths))
+	out := make([]string, 0, len(paths))
+	for _, path := range paths {
+		lower := strings.ToLower(strings.TrimSpace(path))
+		if lower == "" {
+			continue
+		}
+		if _, ok := seen[lower]; ok {
+			continue
+		}
+		seen[lower] = struct{}{}
+		out = append(out, lower)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func filterOptionsEqual(a, b FilterOptions) bool {
+	na := normalizeIgnorePaths(a.IgnorePaths)
+	nb := normalizeIgnorePaths(b.IgnorePaths)
+	if len(na) != len(nb) {
+		return false
+	}
+	for i := range na {
+		if na[i] != nb[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// signature 返回过滤规则集合的稳定摘要，用于数据库兼容性检查。
+func (options FilterOptions) signature() uint64 {
+	h := fnv.New64a()
+	for _, path := range normalizeIgnorePaths(options.IgnorePaths) {
+		_, _ = io.WriteString(h, path)
+		_, _ = io.WriteString(h, "\x00")
+	}
+	return h.Sum64()
 }
 
 // alwaysExcludedDirNames 是 NTFS 元数据与 Windows 更新残留目录（忽略大小写），
@@ -37,45 +121,14 @@ var alwaysExcludedDirNames = map[string]struct{}{
 	"$windows.~ws": {},
 }
 
-// systemExcludedDirNames 是可选的 Windows / 系统目录规则。
-var systemExcludedDirNames = map[string]struct{}{
-	"windows":                   {},
-	"program files":             {},
-	"program files (x86)":       {},
-	"programdata":               {},
-	"appdata":                   {},
-	"system volume information": {},
-	"recovery":                  {},
-	"perflogs":                  {},
-	"msocache":                  {},
-	"config.msi":                {},
-	"documents and settings":    {},
-}
-
-// devExcludedDirNames 是可选的开发缓存目录规则。
-var devExcludedDirNames = map[string]struct{}{
-	".git":         {},
-	".venv":        {},
-	"venv":         {},
-	"__pycache__":  {},
-	"node_modules": {},
-	"target":       {},
-	"onedrivetemp": {},
-}
-
 // excludedDirName 报告目录名按当前选项是否应被排除（忽略大小写）。
 func (options FilterOptions) excludedDirName(name string) bool {
 	lower := strings.ToLower(name)
 	if _, skip := alwaysExcludedDirNames[lower]; skip {
 		return true
 	}
-	if options.ExcludeSystemDirs {
-		if _, skip := systemExcludedDirNames[lower]; skip {
-			return true
-		}
-	}
-	if options.ExcludeDevCaches {
-		if _, skip := devExcludedDirNames[lower]; skip {
+	for _, path := range options.IgnorePaths {
+		if strings.EqualFold(strings.TrimSpace(path), name) {
 			return true
 		}
 	}

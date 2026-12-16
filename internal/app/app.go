@@ -95,6 +95,14 @@ type FishLauncher struct {
 	Quitting bool
 	// 最近一次失焦的时间，用于托盘点击防抖
 	blurredAt time.Time
+	// settings 是 settings.json 的内存副本，设置窗口修改后写回磁盘。
+	settings storedSettings
+	// settingsPane 是独立设置窗口的界面。
+	settingsPane *pages.SettingsPane
+	// settingsWindow 是设置窗口；首次打开时创建，关闭时隐藏以便复用。
+	settingsWindow *mygo.Window
+	// settingsMaximized 追踪设置窗口的最大化状态，用于切换最大化/还原图标。
+	settingsMaximized *ui.Signal[bool]
 }
 
 // NewLauncher 创建共享信号和页面。信号在 app 里创建，页面只持有它们的
@@ -105,34 +113,63 @@ func NewLauncher() *FishLauncher {
 	actions := ui.NewSignalFunc([]launcher.ContentItem(nil), nil)
 	results := ui.NewSignalFunc([]launcher.ContentItem(nil), nil)
 	selected := ui.NewSignal(launcher.ItemId(""))
-	searchEngine := ui.NewSignal(launcher.DefaultSearchEngineId)
+	stored := loadSettings()
+	if stored.IgnoreRules == nil {
+		stored.IgnoreRules = files.DefaultIgnoreRules()
+	}
 	engines := launcher.BuiltinSearchEngines()
+	if len(stored.DeletedEngines) > 0 {
+		deletedEngine := make(map[string]bool, len(stored.DeletedEngines))
+		for _, id := range stored.DeletedEngines {
+			deletedEngine[id] = true
+		}
+		kept := engines[:0]
+		for _, engine := range engines {
+			if !deletedEngine[engine.Id] {
+				kept = append(kept, engine)
+			}
+		}
+		engines = kept
+	}
 	engines = append(engines, loadCustomEngines()...)
+	if len(engines) == 0 {
+		// 配置异常（内置和自定义全部缺失）时恢复内置默认引擎。
+		engines = launcher.BuiltinSearchEngines()
+		stored.DeletedEngines = nil
+	}
+	defaultEngine := stored.SearchEngine
+	if defaultEngine == "" || !hasSearchEngine(engines, defaultEngine) {
+		defaultEngine = engines[0].Id
+	}
+	stored.SearchEngine = defaultEngine
+	searchEngine := ui.NewSignal(defaultEngine)
 	engineSignal := ui.NewSignalFunc(engines, launcher.SearchEnginesEqual)
 	adding := ui.NewSignal(false)
 	addingBookmark := ui.NewSignal(false)
-	filterOptions := loadFileFilterOptions()
+	filterOptions := files.FilterOptionsFromRules(stored.IgnoreRules)
 	fileLimit := ui.NewSignal(files.PageSize)
 	fileHasMore := ui.NewSignal(false)
 	clipboardHistory := clipboard.NewHistory()
 	clipboardEntries := ui.NewSignalFunc([]clipboard.Entry(nil), clipboardEntriesEqual)
 	launcher := &FishLauncher{
-		Query:            query,
-		SearchMode:       searchMode,
-		Actions:          actions,
-		Results:          results,
-		Selected:         selected,
-		SearchEngine:     searchEngine,
-		Engines:          engineSignal,
-		AddingEngine:     adding,
-		AddingBookmark:   addingBookmark,
-		fileLimit:        fileLimit,
-		fileHasMore:      fileHasMore,
-		Clipboard:        clipboardHistory,
-		ClipboardEntries: clipboardEntries,
-		clipboardQueue:   make(chan clipboardCapture, 64),
-		Shortcut:         defaultShortcut,
-		iconScale:        1,
+		Query:             query,
+		SearchMode:        searchMode,
+		Actions:           actions,
+		Results:           results,
+		Selected:          selected,
+		SearchEngine:      searchEngine,
+		Engines:           engineSignal,
+		AddingEngine:      adding,
+		AddingBookmark:    addingBookmark,
+		fileLimit:         fileLimit,
+		fileHasMore:       fileHasMore,
+		Clipboard:         clipboardHistory,
+		ClipboardEntries:  clipboardEntries,
+		clipboardQueue:    make(chan clipboardCapture, 64),
+		Shortcut:          defaultShortcut,
+		iconScale:         1,
+		settings:          stored,
+		settingsMaximized: ui.NewSignal(false),
 	}
 	launcher.Apps = apps.New(
 		func(fn func()) { launcher.Panel.Update(fn) },
@@ -161,13 +198,50 @@ func NewLauncher() *FishLauncher {
 		launcher.openAddEngine, launcher.cancelAddEngine, launcher.cancelAddBookmark,
 		launcher.activateSelected, launcher.hide,
 	)
-	launcher.utilityPane = pages.NewUtilityPane(launcher.contentPane, nil)
+	launcher.utilityPane = pages.NewUtilityPane(launcher.contentPane, launcher.openSettings)
+	launcher.settingsPane = pages.NewSettingsPane(pages.SettingsOptions{
+		AutoStartEnabled:   launcher.autoStartEnabled,
+		SetAutoStart:       launcher.setAutoStart,
+		InitialIgnoreRules: stored.IgnoreRules,
+		SetIgnoreRules:     launcher.applyIgnoreRules,
+		RebuildIndex:       launcher.rebuildFileIndex,
+		IndexLoading:       launcher.Files.Loading,
+		Engines:            engineSignal,
+		DefaultEngine:      searchEngine,
+		SetDefaultEngine:   launcher.setDefaultEngine,
+		AddEngine:          launcher.addEngineFromSettings,
+		DeleteEngine:       launcher.deleteEngineFromSettings,
+		Minimize: func() {
+			if launcher.settingsWindow != nil {
+				launcher.settingsWindow.Minimize()
+			}
+		},
+		ToggleMaximize: func() {
+			if launcher.settingsWindow != nil {
+				launcher.settingsWindow.ToggleMaximize()
+			}
+		},
+		Close:     launcher.closeSettings,
+		Maximized: launcher.settingsMaximized,
+	})
 	return launcher
 }
 
 // View 是窗口的根布局：搜索栏、分隔线、内容区。
 func (l *FishLauncher) View() {
 	l.watchResults()
+	// 网页模式里切换搜索引擎时同步保存为默认引擎，下次启动沿用；在设置
+	// 窗口里点选引擎走 setDefaultEngine，同样会更新这里。
+	ui.Watch(
+		func() string { return l.SearchEngine.Get() },
+		func(id, _ string) {
+			if id == "" || l.settings.SearchEngine == id {
+				return
+			}
+			l.settings.SearchEngine = id
+			saveSettings(l.settings)
+		},
+	)
 	// 亚克力材质只从透明的根元素后面透出；没有材质时保留主题背景。
 	c := ui.Current()
 	vibrant := c.Vibrancy()
@@ -527,8 +601,8 @@ func (launcher *FishLauncher) Ready() {
 	// 文件索引在启动时建立一次；没有管理员权限时由内容区显示提示。
 	launcher.Files.Load()
 	go launcher.Apps.Poll()
-	// 自定义引擎的图标要等面板存在后再异步回到主线程更新。
-	launcher.refreshCustomEngineIcons()
+	// 全部引擎的站点图标要等面板存在后再异步回到主线程更新。
+	launcher.refreshEngineIcons()
 	// 剪贴板监听在应用运行期间持续记录完整快照；首次启动先记录当前内容。
 	go launcher.processClipboardCaptures()
 	mygo.Clipboard.OnChanged(launcher.captureClipboard)

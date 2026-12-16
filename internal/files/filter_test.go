@@ -2,7 +2,7 @@ package files
 
 import "testing"
 
-func TestFilterExcludedAlwaysAndDefaults(t *testing.T) {
+func TestFilterExcludedAlwaysAndIgnorePaths(t *testing.T) {
 	raw := []RawEntry{
 		{Name: "$Extend", Parent: RootRecord, Record: 2, Flags: FlagDirectory},
 		{Name: "inside", Parent: 2, Record: 3},
@@ -28,20 +28,39 @@ func TestFilterExcludedAlwaysAndDefaults(t *testing.T) {
 	}
 	assertNames(t, got, want)
 
-	// 启用系统目录排除：Windows 及其后代被移除。
-	got = namesOf(FilterExcluded(raw, FilterOptions{ExcludeSystemDirs: true}))
+	// 启用 Windows 路径：Windows 及其后代被移除。
+	got = namesOf(FilterExcluded(raw, FilterOptions{IgnorePaths: []string{"windows"}}))
 	want = []string{"Users", "Alice", "doc.txt", "node_modules", "pkg.js", "Project", "main.go"}
 	assertNames(t, got, want)
 
-	// 启用开发缓存排除：node_modules 及其后代被移除。
-	got = namesOf(FilterExcluded(raw, FilterOptions{ExcludeDevCaches: true}))
+	// 启用 node_modules 路径：node_modules 及其后代被移除。
+	got = namesOf(FilterExcluded(raw, FilterOptions{IgnorePaths: []string{"node_modules"}}))
 	want = []string{"Windows", "notepad.exe", "Users", "Alice", "doc.txt", "Project", "main.go"}
 	assertNames(t, got, want)
 
-	// 两个都启用。
-	got = namesOf(FilterExcluded(raw, FilterOptions{ExcludeSystemDirs: true, ExcludeDevCaches: true}))
+	// 两条都启用。
+	got = namesOf(FilterExcluded(raw, FilterOptions{IgnorePaths: []string{"windows", "node_modules"}}))
 	want = []string{"Users", "Alice", "doc.txt", "Project", "main.go"}
 	assertNames(t, got, want)
+}
+
+func TestFilterOptionsFromRules(t *testing.T) {
+	options := FilterOptionsFromRules([]IgnoreRule{
+		{Path: "Windows", Enabled: true},
+		{Path: ".git", Enabled: false},
+		{Path: "NODE_MODULES", Enabled: true},
+		{Path: "windows", Enabled: true},
+		{Path: " ", Enabled: true},
+	})
+	want := []string{"node_modules", "windows"}
+	if len(options.IgnorePaths) != len(want) {
+		t.Fatalf("IgnorePaths = %v, want %v", options.IgnorePaths, want)
+	}
+	for i := range want {
+		if options.IgnorePaths[i] != want[i] {
+			t.Fatalf("IgnorePaths = %v, want %v", options.IgnorePaths, want)
+		}
+	}
 }
 
 func namesOf(raw []RawEntry) []string {

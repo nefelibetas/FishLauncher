@@ -44,7 +44,7 @@ func (launcher *FishLauncher) onTrayClick() {
 func (launcher *FishLauncher) refreshTrayMenu() {
 	launcher.Tray.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 		{Label: locales.Open(), Accelerator: launcher.Shortcut, Click: func(item *mygo.MenuItem, win *mygo.Window) { launcher.Show() }},
-		{Label: locales.Settings(), Click: func(item *mygo.MenuItem, win *mygo.Window) {}},
+		{Label: locales.Settings(), Click: func(item *mygo.MenuItem, win *mygo.Window) { launcher.openSettings() }},
 		{Role: mygo.RoleQuit},
 	}))
 }

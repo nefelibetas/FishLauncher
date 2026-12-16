@@ -35,6 +35,14 @@ const (
 	SearchMinHeight        = 48  // 搜索栏高度
 	ClipboardPreviewSide   = 640 // 图片预览解码后的最大边长
 	ClipboardPreviewHeight = 190 // 图片预览框高度
+	WindowTitleBarHeight   = 36  // 设置窗口自绘标题栏高度
+	WindowButtonWidth      = 46  // 标题栏窗口按钮宽度
+	WindowButtonIcon       = 14  // 标题栏窗口按钮图标边长
+	SettingsWindowWidth    = 720 // 设置窗口初始宽度
+	SettingsWindowHeight   = 560 // 设置窗口初始高度
+	SettingsWindowMinW     = 560 // 设置窗口最小宽度
+	SettingsWindowMinH     = 420 // 设置窗口最小高度
+	IgnoreListHeight       = 200 // 忽略路径列表滚动容器高度
 )
 
 // 圆角。
@@ -83,6 +91,8 @@ var (
 		style.RGBA(0, 0, 0, 0.14),
 		style.RGBA(255, 255, 255, 0.18),
 	)
+	// WindowCloseHover 是设置窗口关闭按钮悬停时的标准红色底。
+	WindowCloseHover = style.Hex("#E81123")
 )
 
 // 弹出菜单使用独立的实色表面，和亚克力面板背景区分开，避免选项浮在
@@ -108,12 +118,4 @@ var (
 		style.RGBA(255, 255, 255, 0.92),
 		style.RGBA(255, 255, 255, 0.08),
 	)
-)
-
-// 品牌色是固定值，不随主题变化。
-var (
-	BrandBing       = style.Hex("#258FFB")
-	BrandBaidu      = style.Hex("#2932E1")
-	BrandGoogle     = style.Hex("#4285F4")
-	BrandDuckDuckGo = style.Hex("#DE5833")
 )

@@ -13,7 +13,7 @@ import (
 
 const (
 	dbMagic     = "FSLFDB01"
-	dbVersion   = 2
+	dbVersion   = 3
 	dbHeadBytes = len(dbMagic) + 4
 )
 
@@ -103,7 +103,7 @@ func writeDatabase(path string, filter FilterOptions, volumes []volumeSnapshot) 
 
 	out.raw([]byte(dbMagic))
 	out.u32(dbVersion)
-	out.u32(filter.mask())
+	out.u64(filter.signature())
 	out.u64(uint64(len(volumes)))
 	for _, volume := range volumes {
 		out.string(volume.id)
@@ -185,11 +185,11 @@ func readDatabase(path string, filter FilterOptions) ([]*volumeState, error) {
 	if version != dbVersion {
 		return nil, errCorruptDatabase
 	}
-	storedFilter, err := in.u32()
+	storedFilter, err := in.u64()
 	if err != nil {
 		return nil, err
 	}
-	if storedFilter != filter.mask() {
+	if storedFilter != filter.signature() {
 		return nil, errFilterMismatch
 	}
 	count, err := in.u64()

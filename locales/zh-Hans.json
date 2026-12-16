@@ -267,5 +267,25 @@
 	"clipboardFileMissing": "文件已不存在",
 	"@clipboardFileMissing": {
 		"description": "剪贴板文件历史中的文件已被移动或删除时的提示。"
-	}
+	},
+	"windowMinimize": "最小化",
+	"windowMaximize": "最大化",
+	"windowRestore": "还原",
+	"windowClose": "关闭",
+	"settingsStartup": "启动",
+	"autoStart": "开机自启动",
+	"autoStartHint": "登录 Windows 时以管理员权限启动 FishLauncher",
+	"autoStartFailed": "设置开机自启动失败，请确认已以管理员身份运行",
+	"settingsIgnorePaths": "忽略路径",
+	"settingsIgnoreHint": "按目录名匹配，任意层级生效（忽略大小写）；勾选后自动重建文件索引",
+	"rebuildIndex": "重建索引",
+	"rebuildingIndex": "正在重建索引…",
+	"addIgnorePath": "添加忽略路径",
+	"ignorePathLabel": "目录名",
+	"ignorePathPlaceholder": "例如 node_modules",
+	"ignorePathRequired": "请输入目录名",
+	"ignorePathInvalid": "请填写目录名，不要包含路径分隔符",
+	"ignorePathDuplicate": "该忽略路径已存在",
+	"settingsSearchEngines": "搜索引擎",
+	"settingsDefaultEngine": "默认"
 }

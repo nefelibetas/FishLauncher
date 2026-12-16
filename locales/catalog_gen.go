@@ -1137,3 +1137,243 @@ func ClipboardFileMissing() string {
 func (msgs Messages) ClipboardFileMissing() string {
 	return Catalog.Format(msgs.locale, "clipboardFileMissing", nil)
 }
+
+// WindowMinimize says "最小化"
+// in the language the app shows.
+func WindowMinimize() string {
+	return i18n.Say(func(l string) string { return In(l).WindowMinimize() })
+}
+
+// WindowMinimize says "最小化"
+// in the language of msgs.
+func (msgs Messages) WindowMinimize() string {
+	return Catalog.Format(msgs.locale, "windowMinimize", nil)
+}
+
+// WindowMaximize says "最大化"
+// in the language the app shows.
+func WindowMaximize() string {
+	return i18n.Say(func(l string) string { return In(l).WindowMaximize() })
+}
+
+// WindowMaximize says "最大化"
+// in the language of msgs.
+func (msgs Messages) WindowMaximize() string {
+	return Catalog.Format(msgs.locale, "windowMaximize", nil)
+}
+
+// WindowRestore says "还原"
+// in the language the app shows.
+func WindowRestore() string {
+	return i18n.Say(func(l string) string { return In(l).WindowRestore() })
+}
+
+// WindowRestore says "还原"
+// in the language of msgs.
+func (msgs Messages) WindowRestore() string {
+	return Catalog.Format(msgs.locale, "windowRestore", nil)
+}
+
+// WindowClose says "关闭"
+// in the language the app shows.
+func WindowClose() string {
+	return i18n.Say(func(l string) string { return In(l).WindowClose() })
+}
+
+// WindowClose says "关闭"
+// in the language of msgs.
+func (msgs Messages) WindowClose() string {
+	return Catalog.Format(msgs.locale, "windowClose", nil)
+}
+
+// SettingsStartup says "启动"
+// in the language the app shows.
+func SettingsStartup() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsStartup() })
+}
+
+// SettingsStartup says "启动"
+// in the language of msgs.
+func (msgs Messages) SettingsStartup() string {
+	return Catalog.Format(msgs.locale, "settingsStartup", nil)
+}
+
+// AutoStart says "开机自启动"
+// in the language the app shows.
+func AutoStart() string {
+	return i18n.Say(func(l string) string { return In(l).AutoStart() })
+}
+
+// AutoStart says "开机自启动"
+// in the language of msgs.
+func (msgs Messages) AutoStart() string {
+	return Catalog.Format(msgs.locale, "autoStart", nil)
+}
+
+// AutoStartHint says "登录 Windows 时以管理员权限启动 FishLauncher"
+// in the language the app shows.
+func AutoStartHint() string {
+	return i18n.Say(func(l string) string { return In(l).AutoStartHint() })
+}
+
+// AutoStartHint says "登录 Windows 时以管理员权限启动 FishLauncher"
+// in the language of msgs.
+func (msgs Messages) AutoStartHint() string {
+	return Catalog.Format(msgs.locale, "autoStartHint", nil)
+}
+
+// AutoStartFailed says "设置开机自启动失败，请确认已以管理员身份运行"
+// in the language the app shows.
+func AutoStartFailed() string {
+	return i18n.Say(func(l string) string { return In(l).AutoStartFailed() })
+}
+
+// AutoStartFailed says "设置开机自启动失败，请确认已以管理员身份运行"
+// in the language of msgs.
+func (msgs Messages) AutoStartFailed() string {
+	return Catalog.Format(msgs.locale, "autoStartFailed", nil)
+}
+
+// SettingsIgnorePaths says "忽略路径"
+// in the language the app shows.
+func SettingsIgnorePaths() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsIgnorePaths() })
+}
+
+// SettingsIgnorePaths says "忽略路径"
+// in the language of msgs.
+func (msgs Messages) SettingsIgnorePaths() string {
+	return Catalog.Format(msgs.locale, "settingsIgnorePaths", nil)
+}
+
+// SettingsIgnoreHint says "按目录名匹配，任意层级生效（忽略大小写）；勾选后自动重建文件索引"
+// in the language the app shows.
+func SettingsIgnoreHint() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsIgnoreHint() })
+}
+
+// SettingsIgnoreHint says "按目录名匹配，任意层级生效（忽略大小写）；勾选后自动重建文件索引"
+// in the language of msgs.
+func (msgs Messages) SettingsIgnoreHint() string {
+	return Catalog.Format(msgs.locale, "settingsIgnoreHint", nil)
+}
+
+// RebuildIndex says "重建索引"
+// in the language the app shows.
+func RebuildIndex() string {
+	return i18n.Say(func(l string) string { return In(l).RebuildIndex() })
+}
+
+// RebuildIndex says "重建索引"
+// in the language of msgs.
+func (msgs Messages) RebuildIndex() string {
+	return Catalog.Format(msgs.locale, "rebuildIndex", nil)
+}
+
+// RebuildingIndex says "正在重建索引…"
+// in the language the app shows.
+func RebuildingIndex() string {
+	return i18n.Say(func(l string) string { return In(l).RebuildingIndex() })
+}
+
+// RebuildingIndex says "正在重建索引…"
+// in the language of msgs.
+func (msgs Messages) RebuildingIndex() string {
+	return Catalog.Format(msgs.locale, "rebuildingIndex", nil)
+}
+
+// AddIgnorePath says "添加忽略路径"
+// in the language the app shows.
+func AddIgnorePath() string {
+	return i18n.Say(func(l string) string { return In(l).AddIgnorePath() })
+}
+
+// AddIgnorePath says "添加忽略路径"
+// in the language of msgs.
+func (msgs Messages) AddIgnorePath() string {
+	return Catalog.Format(msgs.locale, "addIgnorePath", nil)
+}
+
+// IgnorePathLabel says "目录名"
+// in the language the app shows.
+func IgnorePathLabel() string {
+	return i18n.Say(func(l string) string { return In(l).IgnorePathLabel() })
+}
+
+// IgnorePathLabel says "目录名"
+// in the language of msgs.
+func (msgs Messages) IgnorePathLabel() string {
+	return Catalog.Format(msgs.locale, "ignorePathLabel", nil)
+}
+
+// IgnorePathPlaceholder says "例如 node_modules"
+// in the language the app shows.
+func IgnorePathPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).IgnorePathPlaceholder() })
+}
+
+// IgnorePathPlaceholder says "例如 node_modules"
+// in the language of msgs.
+func (msgs Messages) IgnorePathPlaceholder() string {
+	return Catalog.Format(msgs.locale, "ignorePathPlaceholder", nil)
+}
+
+// IgnorePathRequired says "请输入目录名"
+// in the language the app shows.
+func IgnorePathRequired() string {
+	return i18n.Say(func(l string) string { return In(l).IgnorePathRequired() })
+}
+
+// IgnorePathRequired says "请输入目录名"
+// in the language of msgs.
+func (msgs Messages) IgnorePathRequired() string {
+	return Catalog.Format(msgs.locale, "ignorePathRequired", nil)
+}
+
+// IgnorePathInvalid says "请填写目录名，不要包含路径分隔符"
+// in the language the app shows.
+func IgnorePathInvalid() string {
+	return i18n.Say(func(l string) string { return In(l).IgnorePathInvalid() })
+}
+
+// IgnorePathInvalid says "请填写目录名，不要包含路径分隔符"
+// in the language of msgs.
+func (msgs Messages) IgnorePathInvalid() string {
+	return Catalog.Format(msgs.locale, "ignorePathInvalid", nil)
+}
+
+// IgnorePathDuplicate says "该忽略路径已存在"
+// in the language the app shows.
+func IgnorePathDuplicate() string {
+	return i18n.Say(func(l string) string { return In(l).IgnorePathDuplicate() })
+}
+
+// IgnorePathDuplicate says "该忽略路径已存在"
+// in the language of msgs.
+func (msgs Messages) IgnorePathDuplicate() string {
+	return Catalog.Format(msgs.locale, "ignorePathDuplicate", nil)
+}
+
+// SettingsSearchEngines says "搜索引擎"
+// in the language the app shows.
+func SettingsSearchEngines() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSearchEngines() })
+}
+
+// SettingsSearchEngines says "搜索引擎"
+// in the language of msgs.
+func (msgs Messages) SettingsSearchEngines() string {
+	return Catalog.Format(msgs.locale, "settingsSearchEngines", nil)
+}
+
+// SettingsDefaultEngine says "默认"
+// in the language the app shows.
+func SettingsDefaultEngine() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsDefaultEngine() })
+}
+
+// SettingsDefaultEngine says "默认"
+// in the language of msgs.
+func (msgs Messages) SettingsDefaultEngine() string {
+	return Catalog.Format(msgs.locale, "settingsDefaultEngine", nil)
+}
