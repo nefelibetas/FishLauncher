@@ -35,11 +35,12 @@ var (
 
 // fetchSiteIcon 根据搜索引擎的地址模板找到站点根，依次尝试常见 favicon
 // 路径；都拿不到可解码图片时再读取首页的 <link rel="icon"> 声明的地址。
-// 支持 PNG/JPEG/GIF/SVG 与 Windows ICO（包含内嵌 PNG 和 BMP 图标项）。
-func fetchSiteIcon(template string) ui.ImageSource {
+// 返回解码后的图标和用于缓存落盘的原始字节。支持 PNG/JPEG/GIF/SVG 与
+// Windows ICO（包含内嵌 PNG 和 BMP 图标项）。
+func fetchSiteIcon(template string) (ui.ImageSource, []byte) {
 	parsed, err := url.Parse(strings.ReplaceAll(template, "%s", ""))
 	if err != nil || parsed.Host == "" {
-		return nil
+		return nil, nil
 	}
 	scheme := parsed.Scheme
 	if scheme != "http" && scheme != "https" {
@@ -55,8 +56,8 @@ func fetchSiteIcon(template string) ui.ImageSource {
 	seen := make(map[string]struct{}, len(candidates)+4)
 	for _, candidate := range candidates {
 		seen[candidate] = struct{}{}
-		if icon := fetchIconURL(candidate); icon != nil {
-			return icon
+		if icon, data := fetchIconURL(candidate); icon != nil {
+			return icon, data
 		}
 	}
 	for _, link := range discoverIconLinks(origin + "/") {
@@ -64,37 +65,38 @@ func fetchSiteIcon(template string) ui.ImageSource {
 			continue
 		}
 		seen[link] = struct{}{}
-		if icon := fetchIconURL(link); icon != nil {
-			return icon
+		if icon, data := fetchIconURL(link); icon != nil {
+			return icon, data
 		}
 	}
-	return nil
+	return nil, nil
 }
 
-// fetchIconURL 下载一个图标地址并解码；失败或不可解码时返回 nil。
-func fetchIconURL(rawURL string) ui.ImageSource {
+// fetchIconURL 下载一个图标地址并解码；失败或不可解码时返回 nil。成功时
+// 同时返回原始字节供图标缓存持久化。
+func fetchIconURL(rawURL string) (ui.ImageSource, []byte) {
 	request, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	request.Header.Set("User-Agent", faviconUserAgent)
 	response, err := faviconClient.Do(request)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	defer response.Body.Close()
 	if response.StatusCode/100 != 2 {
-		return nil
+		return nil, nil
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxIconBytes))
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	icon, err := decodeIconBytes(data)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	return icon
+	return icon, data
 }
 
 // discoverIconLinks 读取首页 HTML，解析 <link rel="...icon..."> 的 href

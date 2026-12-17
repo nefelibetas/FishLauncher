@@ -42,7 +42,7 @@ func (contentPane *ContentPane) clipboardView() {
 	}, func() {
 		ui.Row().Style(design.ClipboardSplit).Children(func() {
 			ui.Column().Style(design.ClipboardListColumn).Children(func() {
-				contentPane.newList(contentPane.clipboardRowContent)
+				contentPane.newList(contentPane.clipboardRowContent, false)
 				contentPane.watchScrollSelected()
 			})
 			ui.Box().Style(design.ClipboardDivider)
@@ -136,7 +136,7 @@ func findClipboardEntry(entries []clipboard.Entry, id launcher.ItemId) (clipboar
 // selectedClipboardEntry 查找当前选中项对应的完整快照。只跟随 selected，
 // 历史追加新条目时不重建当前预览。
 func (contentPane *ContentPane) selectedClipboardEntry() (clipboard.Entry, bool) {
-	return findClipboardEntry(contentPane.clipboardEntries.Peek(), contentPane.selected.Get())
+	return findClipboardEntry(contentPane.clipboard.Peek(), contentPane.selected.Get())
 }
 
 // clipboardPreviewContent 建立选中条目的标题、内容预览和元数据。

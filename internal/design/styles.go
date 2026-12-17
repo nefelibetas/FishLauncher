@@ -360,6 +360,77 @@ var (
 		style.NoWrap(true),
 	)
 
+	// HomeGrid 是主页网格内容区的外层：填满搜索栏与工具栏之间剩余的
+	// 高度和宽度，内部滚动，保留内边距和单元格间距。
+	HomeGrid = style.Of(
+		style.Width(style.Fill),
+		style.Grow(1),
+		style.MinHeight(0),
+		style.Padding(HomeGridPadding),
+		style.Gap(HomeGridGap),
+		style.Overflow(style.Scroll),
+	)
+	// HomeCell 是主页网格单元格内的纵向内容：图标在上、名称在下，居中。
+	// 6px 内边距放在内容层而不是单元格本身，避免 GridView 尾行空位与
+	// 真实单元格的弹性基准宽度不一致。
+	HomeCell = style.Of(
+		style.Direction(style.Vertical),
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Justify(style.Center),
+		style.Padding(6),
+		style.Gap(6),
+	)
+	// HomeCellIcon 是主页网格单元格的图标尺寸。
+	HomeCellIcon = style.Of(
+		style.Width(30),
+		style.Height(30),
+		style.NoShrink(true),
+	)
+	// HomeCellName 是主页网格单元格的名称，单行居中省略。
+	HomeCellName = style.Of(
+		style.FontSize(FontCaption),
+		style.TextColor(Text),
+		style.TextAlign(style.Center),
+		style.SingleLine(true),
+		style.Width(style.Fill),
+	)
+
+	// MixedTabs 是主页混合搜索结果顶部的类别切换条。
+	MixedTabs = style.Of(
+		style.Direction(style.Horizontal),
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Gap(SpaceXS),
+		style.Padding(0, SpaceSM, SpaceSM, SpaceSM),
+		style.NoShrink(true),
+	)
+	// MixedTab 是类别切换条中的一个选项，未选中时使用次要文字色。
+	MixedTab = style.Of(
+		style.Direction(style.Horizontal),
+		style.Align(style.Center),
+		style.Gap(SpaceXS),
+		style.Padding(SpaceXS, SpaceMD),
+		style.Radius(RadiusMedium),
+		style.FontSize(FontCaption),
+		style.TextColor(TextMuted),
+		style.Hover(style.Background(RowHover)),
+		style.Cursor(style.CursorPointer),
+		MotionColors,
+	)
+	// MixedTabActive 是当前选中的类别标签：强调色文字、加粗并加底色。
+	MixedTabActive = style.Of(
+		style.Background(RowSelected),
+		style.TextColor(Accent),
+		style.FontWeight(style.Bold),
+	)
+	// MixedTabIcon 是类别标签左侧的图标尺寸。
+	MixedTabIcon = style.Of(
+		style.Width(14),
+		style.Height(14),
+		style.NoShrink(true),
+	)
+
 	// ClipboardSplit 是剪贴板模式内容区：左侧历史列表，右侧预览。
 	ClipboardSplit = style.Of(
 		style.Direction(style.Horizontal),
@@ -619,6 +690,48 @@ var (
 		style.FontSize(FontCaption),
 		style.TextColor(Danger),
 		style.Padding(SpaceXS, SpaceSM),
+	)
+	// SettingsSectionHeader 是带右侧操作的设置分组标题行。
+	SettingsSectionHeader = style.Of(
+		style.Direction(style.Horizontal),
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Justify(style.SpaceBetween),
+		style.Gap(SpaceSM),
+		style.Padding(SpaceSM, 0, SpaceXS, SpaceXS),
+	)
+	// SettingsSectionHeading 是标题行中的分组标题。
+	SettingsSectionHeading = style.Of(
+		style.FontSize(FontCaption),
+		style.TextColor(TextMuted),
+		style.FontWeight(style.Bold),
+	)
+	// SettingsSegmented 是两三个选项组成的单选分段控件外框。
+	SettingsSegmented = style.Of(
+		style.Direction(style.Horizontal),
+		style.Gap(2),
+		style.Padding(3),
+		style.Radius(RadiusMedium),
+		style.Background(FieldSurface),
+		style.BorderWidth(1),
+		style.BorderColor(Border),
+		style.NoShrink(true),
+	)
+	// SettingsSegment 是分段控件中的一个选项。
+	SettingsSegment = style.Of(
+		style.Padding(SpaceXS, SpaceMD),
+		style.Radius(RadiusSmall),
+		style.FontSize(FontCaption),
+		style.TextColor(TextMuted),
+		style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(RowHover)),
+		MotionColors,
+	)
+	// SettingsSegmentActive 是当前选中的分段选项。
+	SettingsSegmentActive = style.Of(
+		style.Background(RowSelected),
+		style.TextColor(Accent),
+		style.FontWeight(style.Bold),
 	)
 	// SettingsSectionHint 是分组末尾的补充说明。
 	SettingsSectionHint = style.Of(

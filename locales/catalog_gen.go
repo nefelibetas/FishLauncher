@@ -1425,3 +1425,111 @@ func SettingsDefaultEngine() string {
 func (msgs Messages) SettingsDefaultEngine() string {
 	return Catalog.Format(msgs.locale, "settingsDefaultEngine", nil)
 }
+
+// MixedApps says "应用"
+// in the language the app shows.
+func MixedApps() string {
+	return i18n.Say(func(l string) string { return In(l).MixedApps() })
+}
+
+// MixedApps says "应用"
+// in the language of msgs.
+func (msgs Messages) MixedApps() string {
+	return Catalog.Format(msgs.locale, "mixedApps", nil)
+}
+
+// MixedFiles says "文件"
+// in the language the app shows.
+func MixedFiles() string {
+	return i18n.Say(func(l string) string { return In(l).MixedFiles() })
+}
+
+// MixedFiles says "文件"
+// in the language of msgs.
+func (msgs Messages) MixedFiles() string {
+	return Catalog.Format(msgs.locale, "mixedFiles", nil)
+}
+
+// SwitchMixedResults says "切换搜索结果"
+// in the language the app shows.
+func SwitchMixedResults() string {
+	return i18n.Say(func(l string) string { return In(l).SwitchMixedResults() })
+}
+
+// SwitchMixedResults says "切换搜索结果"
+// in the language of msgs.
+func (msgs Messages) SwitchMixedResults() string {
+	return Catalog.Format(msgs.locale, "switchMixedResults", nil)
+}
+
+// SettingsHomeLayout says "主页布局"
+// in the language the app shows.
+func SettingsHomeLayout() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsHomeLayout() })
+}
+
+// SettingsHomeLayout says "主页布局"
+// in the language of msgs.
+func (msgs Messages) SettingsHomeLayout() string {
+	return Catalog.Format(msgs.locale, "settingsHomeLayout", nil)
+}
+
+// SettingsHomeLayoutHint says "主页空白时使用列表或网格显示；搜索结果始终使用列表"
+// in the language the app shows.
+func SettingsHomeLayoutHint() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsHomeLayoutHint() })
+}
+
+// SettingsHomeLayoutHint says "主页空白时使用列表或网格显示；搜索结果始终使用列表"
+// in the language of msgs.
+func (msgs Messages) SettingsHomeLayoutHint() string {
+	return Catalog.Format(msgs.locale, "settingsHomeLayoutHint", nil)
+}
+
+// HomeLayoutList says "列表"
+// in the language the app shows.
+func HomeLayoutList() string {
+	return i18n.Say(func(l string) string { return In(l).HomeLayoutList() })
+}
+
+// HomeLayoutList says "列表"
+// in the language of msgs.
+func (msgs Messages) HomeLayoutList() string {
+	return Catalog.Format(msgs.locale, "homeLayoutList", nil)
+}
+
+// HomeLayoutGrid says "网格"
+// in the language the app shows.
+func HomeLayoutGrid() string {
+	return i18n.Say(func(l string) string { return In(l).HomeLayoutGrid() })
+}
+
+// HomeLayoutGrid says "网格"
+// in the language of msgs.
+func (msgs Messages) HomeLayoutGrid() string {
+	return Catalog.Format(msgs.locale, "homeLayoutGrid", nil)
+}
+
+// RefreshEngineIcons says "刷新图标"
+// in the language the app shows.
+func RefreshEngineIcons() string {
+	return i18n.Say(func(l string) string { return In(l).RefreshEngineIcons() })
+}
+
+// RefreshEngineIcons says "刷新图标"
+// in the language of msgs.
+func (msgs Messages) RefreshEngineIcons() string {
+	return Catalog.Format(msgs.locale, "refreshEngineIcons", nil)
+}
+
+// RefreshingEngineIcons says "正在刷新图标…"
+// in the language the app shows.
+func RefreshingEngineIcons() string {
+	return i18n.Say(func(l string) string { return In(l).RefreshingEngineIcons() })
+}
+
+// RefreshingEngineIcons says "正在刷新图标…"
+// in the language of msgs.
+func (msgs Messages) RefreshingEngineIcons() string {
+	return Catalog.Format(msgs.locale, "refreshingEngineIcons", nil)
+}

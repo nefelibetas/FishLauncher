@@ -7,8 +7,8 @@ import (
 	"fishlauncher/locales"
 )
 
-// ActionItems 返回默认根页面、Query 为空时 ContentPane 展示的动作项：
-// 全部搜索模式（包括应用搜索）、添加书签，以及 Windows 上的系统动作。
+// ActionItems 返回主页根页面展示的动作项：全部显式搜索模式、添加书签，
+// 以及 Windows 上的系统动作。
 //
 // 名字取当前语言，语言切换后要重新调用。动作项没有大小和更新时间，
 // Size 统一为 -1（未知），列表不显示右侧信息。
@@ -37,7 +37,7 @@ func ActionItems() []ContentItem {
 }
 
 // windowsActions 返回 Windows 的系统动作。它们不是 InstalledApps 里的
-// 应用，也不参与启动器搜索，只在默认模式、Query 为空的动作列表中出现。
+// 应用，也不参与启动器搜索，只在主页根页面的动作列表中出现。
 func windowsActions() []ContentItem {
 	return []ContentItem{
 		{
@@ -62,15 +62,15 @@ func windowsActions() []ContentItem {
 }
 
 // modeName 返回搜索模式在界面上的名字。
-func modeName(mode SearchMode) string {
+func modeName(mode PageKind) string {
 	switch mode {
-	case ModeApps:
+	case PageApps:
 		return locales.ModeApps()
-	case ModeFiles:
+	case PageFiles:
 		return locales.ModeFiles()
-	case ModeWeb:
+	case PageWeb:
 		return locales.ModeWeb()
-	case ModeClipboard:
+	case PageClipboard:
 		return locales.ModeClipboard()
 	default:
 		return string(mode)

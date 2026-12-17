@@ -8,15 +8,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TestEscape 覆盖 Escape 的四种状态：有查询先清空，非默认模式退回默认
-// 模式，默认模式且为空时退出。
+// TestEscape 覆盖 Escape 的状态：有查询先清空，显式模式退回主页，主页且
+// 查询为空时退出；主页混合搜索清空后回到主页根页面。
 func TestEscape(t *testing.T) {
 	query := ui.NewSignal("")
-	mode := ui.NewSignal(launcher.DefaultMode)
+	page := ui.NewSignal(launcher.PageState{Kind: launcher.PageHome})
 	engine := ui.NewSignal(launcher.DefaultSearchEngineId)
 	engines := ui.NewSignalFunc(launcher.BuiltinSearchEngines(), launcher.SearchEnginesEqual)
 	exits := 0
-	pane := NewInputPane(query, mode, engine, engines, ui.NewSignal(false), ui.NewSignal(false), nil, nil, nil, nil, func() { exits++ })
+	pane := NewInputPane(query, page, engine, engines, ui.NewSignal(false), ui.NewSignal(false), nil, nil, nil, nil, func() { exits++ })
 	tt := ui.NewTester(func() { pane.View() }, 480, 240)
 	defer tt.Close()
 	tt.SetLocale("zh-Hans")
@@ -24,41 +24,43 @@ func TestEscape(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 默认模式 + 查询非空：只清空查询。
+	// 主页混合搜索 + 查询非空：清空查询并回到主页根页面。
 	tt.Type("abc")
-	tt.Key(0, ui.KeyEscape)
-	if got := query.Peek(); got != "" || mode.Peek() != launcher.DefaultMode || exits != 0 {
-		t.Fatalf("default with query: query=%q mode=%q exits=%d", got, mode.Peek(), exits)
-	}
-
-	// 其他模式 + 查询非空：清空查询，保留模式。
-	tt.Type("abc")
-	mode.Set(launcher.ModeFiles)
+	page.Set(launcher.PageState{Kind: launcher.PageHomeSearch, Section: launcher.SectionApps})
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
-	if got := query.Peek(); got != "" || mode.Peek() != launcher.ModeFiles || exits != 0 {
-		t.Fatalf("files with query: query=%q mode=%q exits=%d", got, mode.Peek(), exits)
+	if got := query.Peek(); got != "" || page.Peek().Kind != launcher.PageHome || exits != 0 {
+		t.Fatalf("home search with query: query=%q page=%q exits=%d", got, page.Peek().Kind, exits)
 	}
 
-	// 其他模式 + 查询为空：退回默认模式。
+	// 显式模式 + 查询非空：只清空查询，保留显式页面。
+	tt.Type("abc")
+	page.Set(launcher.PageState{Kind: launcher.PageFiles})
+	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
-	if mode.Peek() != launcher.DefaultMode || exits != 0 {
-		t.Fatalf("files empty: mode=%q exits=%d", mode.Peek(), exits)
+	if got := query.Peek(); got != "" || page.Peek().Kind != launcher.PageFiles || exits != 0 {
+		t.Fatalf("files with query: query=%q page=%q exits=%d", got, page.Peek().Kind, exits)
 	}
 
-	// 默认模式 + 查询为空：退出。
+	// 显式模式 + 查询为空：退回主页根页面。
+	tt.Key(0, ui.KeyEscape)
+	if page.Peek().Kind != launcher.PageHome || exits != 0 {
+		t.Fatalf("files empty: page=%q exits=%d", page.Peek().Kind, exits)
+	}
+
+	// 主页根页面 + 查询为空：退出。
 	tt.Key(0, ui.KeyEscape)
 	if exits != 1 {
-		t.Fatalf("default empty exits=%d", exits)
+		t.Fatalf("home empty exits=%d", exits)
 	}
 }
 
 func TestClear(t *testing.T) {
 	query := ui.NewSignal("")
-	mode := ui.NewSignal(launcher.DefaultMode)
+	page := ui.NewSignal(launcher.PageState{Kind: launcher.PageHome})
 	engine := ui.NewSignal(launcher.DefaultSearchEngineId)
 	engines := ui.NewSignalFunc(launcher.BuiltinSearchEngines(), launcher.SearchEnginesEqual)
-	pane := NewInputPane(query, mode, engine, engines, ui.NewSignal(false), ui.NewSignal(false), nil, nil, nil, nil, nil)
+	pane := NewInputPane(query, page, engine, engines, ui.NewSignal(false), ui.NewSignal(false), nil, nil, nil, nil, nil)
 	tt := ui.NewTester(func() { pane.View() }, 480, 240)
 	defer tt.Close()
 	tt.SetLocale("zh-Hans")

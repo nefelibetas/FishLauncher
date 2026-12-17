@@ -291,5 +291,14 @@
 	"ignorePathInvalid": "请填写目录名，不要包含路径分隔符",
 	"ignorePathDuplicate": "该忽略路径已存在",
 	"settingsSearchEngines": "搜索引擎",
-	"settingsDefaultEngine": "默认"
+	"settingsDefaultEngine": "默认",
+	"mixedApps": "应用",
+	"mixedFiles": "文件",
+	"switchMixedResults": "切换搜索结果",
+	"settingsHomeLayout": "主页布局",
+	"settingsHomeLayoutHint": "主页空白时使用列表或网格显示；搜索结果始终使用列表",
+	"homeLayoutList": "列表",
+	"homeLayoutGrid": "网格",
+	"refreshEngineIcons": "刷新图标",
+	"refreshingEngineIcons": "正在刷新图标…"
 }

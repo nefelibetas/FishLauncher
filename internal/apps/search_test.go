@@ -35,14 +35,14 @@ func TestSearchAppsPinyin(t *testing.T) {
 		{"vs code", "vscode"},
 	}
 	for _, test := range cases {
-		items := catalog.Search(test.query, launcher.ModeApps)
+		items := catalog.Search(test.query)
 		if len(items) == 0 || items[0].Id != launcher.ItemId("app:"+test.first) {
 			t.Fatalf("Search(%q) = %+v, want first app:%s", test.query, items, test.first)
 		}
 	}
 
 	// 条目要带回名称和图标键，供 ContentPane 渲染。
-	items := catalog.Search("weix", launcher.ModeApps)
+	items := catalog.Search("weix")
 	if items[0].Name != "微信" || items[0].IconKey != `C:\WeChat.exe` || items[0].Size != -1 {
 		t.Fatalf("item = %+v", items[0])
 	}
@@ -58,20 +58,17 @@ func TestSearchAppsModesAndEmpty(t *testing.T) {
 	catalog.index, catalog.appsByID = buildIndex(installed)
 
 	for _, query := range []string{"", "  "} {
-		got := catalog.Search(query, launcher.ModeApps)
+		got := catalog.Search(query)
 		if len(got) != 1 || got[0].Id != "app:wechat" {
 			t.Fatalf("empty query %q = %+v, want all apps", query, got)
 		}
 	}
-	if got := catalog.Search("weix", launcher.ModeWeb); got != nil {
-		t.Fatalf("web mode = %+v", got)
-	}
-	if got := catalog.Search("不存在", launcher.ModeApps); got != nil {
+	if got := catalog.Search("不存在"); got != nil {
 		t.Fatalf("no match = %+v", got)
 	}
-	// 索引尚未建立时不应 panic，也不应返回旧数据。
+	// 索引尚未建立时不应 panic，也不应返回旧结果。
 	catalog.index = nil
-	if got := catalog.Search("weix", launcher.ModeApps); got != nil {
+	if got := catalog.Search("weix"); got != nil {
 		t.Fatalf("missing index = %+v", got)
 	}
 }

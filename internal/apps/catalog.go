@@ -150,11 +150,12 @@ func buildIndex(found []mygo.InstalledApp) (*search.Index[launcher.ItemId], map[
 	return search.New(docs), byID
 }
 
-// Search 返回应用搜索模式下的条目：Query 为空时按系统顺序返回全部应用，
-// 非空时按拼音、首字母、原文和拉丁词首匹配，并附带名称里的高亮范围。
-func (c *Catalog) Search(query string, mode launcher.SearchMode) []launcher.ContentItem {
+// Search 返回应用结果：Query 为空时按系统顺序返回全部应用，非空时按
+// 拼音、首字母、原文和拉丁词首匹配，并附带名称里的高亮范围。是否使用
+// 应用结果由调用方的页面状态决定。
+func (c *Catalog) Search(query string) []launcher.ContentItem {
 	query = strings.TrimSpace(query)
-	if mode != launcher.ModeApps || c.index == nil {
+	if c.index == nil {
 		c.clearPendingIcons()
 		return nil
 	}

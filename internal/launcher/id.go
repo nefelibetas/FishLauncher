@@ -17,8 +17,8 @@ const (
 	ActionSettings ItemId = "action:settings"
 )
 
-// ActionModeId 返回切换到 mode 搜索模式的动作项 ID。
-func ActionModeId(mode SearchMode) ItemId {
+// ActionModeId 返回切换到 mode 显式搜索模式的动作项 ID。
+func ActionModeId(mode PageKind) ItemId {
 	return ItemId("action:mode:" + string(mode))
 }
 

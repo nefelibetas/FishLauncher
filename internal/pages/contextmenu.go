@@ -79,8 +79,8 @@ func (contentPane *ContentPane) appContextMenu(menu *ui.Menu, item launcher.Cont
 	contentPane.addContextMenuItem(menu, locales.ContextPinHome(), icons.PinMenu, design.Accent, launcher.ContextPinHome, item)
 }
 
-// bookmarkContextMenu 是主页固定书签的右键菜单。书签只能在自己之间上下
-// 移动；到达首尾时对应菜单项禁用，不会越过预设动作项的边界。
+// bookmarkContextMenu 是主页固定书签的右键菜单。主页项（书签与动作项）
+// 共用一个顺序；“上移/下移”按整个主页顺序移动一格，与拖放排序一致。
 func (contentPane *ContentPane) bookmarkContextMenu(menu *ui.Menu, item launcher.ContentItem) {
 	contentPane.styleContextMenu(menu)
 	contentPane.addContextMenuItem(menu, locales.ContextMoveUp(), icons.ArrowUpMenu, design.Accent, launcher.ContextMoveUp, item).
@@ -90,29 +90,24 @@ func (contentPane *ContentPane) bookmarkContextMenu(menu *ui.Menu, item launcher
 	contentPane.addContextMenuItem(menu, locales.ContextDelete(), icons.TrashMenu, design.Danger, launcher.ContextDelete, item).Danger()
 }
 
-// bookmarkMoveDisabled 报告书签在指定方向上是否已经到达书签组边界。
-// 动作列表里书签排在预设动作之前，因此最后一个书签之后就是预设动作。
+// bookmarkMoveDisabled 报告主页项在指定方向上是否已经到达整个主页顺序
+// 的边界。
 func (contentPane *ContentPane) bookmarkMoveDisabled(item launcher.ContentItem, delta int) bool {
-	index, first, last := -1, -1, -1
-	for i, candidate := range contentPane.actions.Peek() {
-		if !strings.HasPrefix(string(candidate.Id), "bookmark:") {
-			continue
-		}
-		if first < 0 {
-			first = i
-		}
-		last = i
+	items := contentPane.actions.Peek()
+	index := -1
+	for i, candidate := range items {
 		if candidate.Id == item.Id {
 			index = i
+			break
 		}
 	}
 	if index < 0 {
 		return true
 	}
 	if delta < 0 {
-		return index <= first
+		return index <= 0
 	}
-	return index >= last
+	return index >= len(items)-1
 }
 
 // clipboardContextMenu 是剪贴板历史结果的右键菜单。

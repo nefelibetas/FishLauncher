@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"fishlauncher/internal/files"
+	"fishlauncher/internal/launcher"
 )
 
 // storedSettings 是 settings.json 的全部用户配置。
@@ -22,6 +23,10 @@ type storedSettings struct {
 	// Shortcut 是唤出启动器的全局快捷键加速键；nil 表示从未保存过，使用
 	// 默认快捷键；指向空字符串表示用户清除了快捷键，不再注册全局热键。
 	Shortcut *string `json:"shortcut,omitempty"`
+	// HomeLayout 是主页根页面的显示形式：list（默认）或 grid。
+	HomeLayout launcher.HomeLayout `json:"homeLayout,omitempty"`
+	// HomeOrder 是主页项（书签与动作项）的持久化 ItemId 顺序。
+	HomeOrder []string `json:"homeOrder,omitempty"`
 }
 
 func settingsFile() string {

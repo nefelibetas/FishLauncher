@@ -1,0 +1,268 @@
+package app
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"fishlauncher/internal/bookmarks"
+	"fishlauncher/internal/launcher"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func isolateConfigDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if runtime.GOOS == "windows" {
+		t.Setenv("AppData", dir)
+	} else {
+		t.Setenv("XDG_CONFIG_HOME", dir)
+	}
+	return dir
+}
+
+func isolateCacheDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if runtime.GOOS == "windows" {
+		t.Setenv("LocalAppData", dir)
+	} else {
+		t.Setenv("XDG_CACHE_HOME", dir)
+	}
+	return dir
+}
+
+func TestWatchPageTransitions(t *testing.T) {
+	isolateConfigDir(t)
+	query := ui.NewSignal("")
+	page := ui.NewSignal(launcher.PageState{Kind: launcher.PageHome})
+	selected := ui.NewSignal(launcher.ItemId(""))
+	l := &FishLauncher{Query: query, PageState: page, Selected: selected}
+	tt := ui.NewTester(func() {
+		l.watchPageTransitions()
+		ui.Box()
+	}, 120, 80)
+	defer tt.Close()
+	tt.Frame()
+
+	// 主页根输入查询进入混合搜索，默认应用类别。
+	query.Set("abc")
+	tt.Frame()
+	if got := page.Peek(); got.Kind != launcher.PageHomeSearch || got.Section != launcher.SectionApps {
+		t.Fatalf("typed query gave %+v", got)
+	}
+
+	// 查询内容变化保持当前类别。
+	l.selectMixedSection(launcher.SectionFiles)
+	query.Set("abcd")
+	tt.Frame()
+	if got := page.Peek(); got.Kind != launcher.PageHomeSearch || got.Section != launcher.SectionFiles {
+		t.Fatalf("query change gave %+v", got)
+	}
+
+	// 清空查询（含仅空白）回到主页根页面。
+	query.Set("   ")
+	tt.Frame()
+	if got := page.Peek(); got.Kind != launcher.PageHome {
+		t.Fatalf("cleared query gave %+v", got)
+	}
+
+	// 显式模式不随查询切换；清空查询仍保持显式页面。
+	page.Set(launcher.PageState{Kind: launcher.PageFiles})
+	query.Set("abc")
+	tt.Frame()
+	query.Set("")
+	tt.Frame()
+	if got := page.Peek(); got.Kind != launcher.PageFiles {
+		t.Fatalf("explicit page changed to %+v", got)
+	}
+}
+
+func TestSelectMixedSectionRemembersSelections(t *testing.T) {
+	page := ui.NewSignal(launcher.PageState{Kind: launcher.PageHomeSearch, Section: launcher.SectionApps})
+	selected := ui.NewSignal(launcher.ItemId("app:one"))
+	l := &FishLauncher{PageState: page, Selected: selected}
+
+	l.selectMixedSection(launcher.SectionFiles)
+	if got := page.Peek(); got.Kind != launcher.PageHomeSearch || got.Section != launcher.SectionFiles {
+		t.Fatalf("switch to files gave %+v", got)
+	}
+	if got := selected.Peek(); got != "" {
+		t.Fatalf("first files switch selected %q, want empty", got)
+	}
+	selected.Set("file:one")
+
+	l.selectMixedSection(launcher.SectionApps)
+	if got := selected.Peek(); got != "app:one" {
+		t.Fatalf("restored apps selection %q", got)
+	}
+	selected.Set("app:two")
+
+	l.selectMixedSection(launcher.SectionFiles)
+	if got := selected.Peek(); got != "file:one" {
+		t.Fatalf("restored files selection %q", got)
+	}
+	selected.Set("file:two")
+
+	l.selectMixedSection(launcher.SectionApps)
+	if got := selected.Peek(); got != "app:two" {
+		t.Fatalf("apps selection after changes %q", got)
+	}
+}
+
+func TestRefreshActionItemsUsesHomeOrder(t *testing.T) {
+	isolateConfigDir(t)
+	base := launcher.ActionItems()
+	if len(base) < 2 {
+		t.Fatalf("action items = %v", base)
+	}
+	order := make([]string, len(base))
+	for i := range base {
+		order[i] = string(base[len(base)-1-i].Id)
+	}
+	l := &FishLauncher{
+		Actions:   ui.NewSignalFunc([]launcher.ContentItem(nil), nil),
+		Bookmarks: bookmarks.Open(""),
+		settings:  storedSettings{HomeOrder: order},
+	}
+	l.refreshActionItems()
+	got := l.Actions.Peek()
+	if len(got) != len(order) {
+		t.Fatalf("got %d items, want %d", len(got), len(order))
+	}
+	for i := range order {
+		if string(got[i].Id) != order[i] {
+			t.Fatalf("item %d = %q, want %q", i, got[i].Id, order[i])
+		}
+	}
+}
+
+func TestHomeOrderPersistence(t *testing.T) {
+	isolateConfigDir(t)
+	items := []launcher.ContentItem{
+		{Id: "action:a", Name: "A"},
+		{Id: "action:b", Name: "B"},
+		{Id: "action:c", Name: "C"},
+	}
+	l := &FishLauncher{
+		Actions: ui.NewSignalFunc(items, nil),
+		settings: storedSettings{
+			HomeOrder: []string{"action:a", "action:b", "action:c"},
+		},
+	}
+	l.reorderHomeActions([]int{2}, 0)
+	got := l.Actions.Peek()
+	wantOrder := []string{"action:c", "action:a", "action:b"}
+	if len(got) != len(wantOrder) {
+		t.Fatalf("reordered items = %v", got)
+	}
+	for i := range wantOrder {
+		if string(got[i].Id) != wantOrder[i] {
+			t.Fatalf("reordered item %d = %q, want %q", i, got[i].Id, wantOrder[i])
+		}
+	}
+	if loaded := loadSettings(); !slices.Equal(loaded.HomeOrder, wantOrder) {
+		t.Fatalf("persisted home order = %v, want %v", loaded.HomeOrder, wantOrder)
+	}
+}
+
+func TestMoveBookmarkUsesGlobalHomeOrder(t *testing.T) {
+	isolateConfigDir(t)
+	items := []launcher.ContentItem{
+		{Id: "bookmark:a", Name: "A"},
+		{Id: launcher.ActionModeId(launcher.PageApps), Name: "Apps"},
+		{Id: "bookmark:b", Name: "B"},
+	}
+	l := &FishLauncher{
+		Actions: ui.NewSignalFunc(items, nil),
+		settings: storedSettings{
+			HomeOrder: []string{"bookmark:a", string(launcher.ActionModeId(launcher.PageApps)), "bookmark:b"},
+		},
+	}
+	l.moveBookmark(items[0], 1)
+	got := l.Actions.Peek()
+	wantOrder := []string{string(launcher.ActionModeId(launcher.PageApps)), "bookmark:a", "bookmark:b"}
+	for i := range wantOrder {
+		if string(got[i].Id) != wantOrder[i] {
+			t.Fatalf("moved item %d = %q, want %q", i, got[i].Id, wantOrder[i])
+		}
+	}
+	if loaded := loadSettings(); !slices.Equal(loaded.HomeOrder, wantOrder) {
+		t.Fatalf("persisted home order = %v, want %v", loaded.HomeOrder, wantOrder)
+	}
+}
+
+func tinyPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+	img.SetNRGBA(0, 0, color.NRGBA{R: 255, A: 255})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestEngineIconCacheRoundTrip(t *testing.T) {
+	isolateCacheDir(t)
+	data := tinyPNG(t)
+
+	path := engineIconCachePath("custom:example")
+	if strings.ContainsRune(filepath.Base(path), ':') {
+		t.Fatalf("cache file name contains a colon: %q", filepath.Base(path))
+	}
+	if err := saveEngineIconCache("custom:example", data); err != nil {
+		t.Fatalf("save cache: %v", err)
+	}
+	icon, ok := loadEngineIconCache("custom:example")
+	if !ok || icon == nil {
+		t.Fatal("cached icon did not load")
+	}
+
+	// 损坏的缓存文件应被当作未命中，以便重新联网获取。
+	if err := os.WriteFile(path, []byte("not an image"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := loadEngineIconCache("custom:example"); ok {
+		t.Fatal("corrupt cache decoded successfully")
+	}
+	removeEngineIconCache("custom:example")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("removed cache still exists: %v", err)
+	}
+}
+
+func TestFetchSiteIconReturnsOriginalBytes(t *testing.T) {
+	data := tinyPNG(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/favicon.ico" {
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(data)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+
+	old := faviconClient
+	faviconClient = server.Client()
+	defer func() { faviconClient = old }()
+
+	icon, got := fetchSiteIcon(server.URL + "/search?q=%s")
+	if icon == nil {
+		t.Fatal("fetchSiteIcon returned no icon")
+	}
+	if !bytes.Equal(got, data) {
+		t.Fatalf("fetchSiteIcon returned %d bytes, want original %d", len(got), len(data))
+	}
+}

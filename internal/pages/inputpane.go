@@ -13,14 +13,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// InputPane 是搜索栏：模式图标、查询输入框，以及网页模式下的搜索引擎
-// 选择器。查询、模式、引擎列表与选中引擎都由 app 的信号驱动。
+// InputPane 是搜索栏：页面图标、查询输入框，以及网页模式下的搜索引擎
+// 选择器。查询、页面状态、引擎列表与选中引擎都由 app 的信号驱动。
 type InputPane struct {
 	// input 是搜索输入框本身，保存它以便窗口显示时聚焦、隐藏时直接清空
 	// 编辑器里的文本，而不只依赖信号绑定。
 	input          *ui.TextInputElement
 	query          *ui.Signal[string]
-	searchMode     *ui.Signal[launcher.SearchMode]
+	pageState      *ui.Signal[launcher.PageState]
 	searchEngine   *ui.Signal[string]
 	engines        *ui.Signal[[]launcher.SearchEngine]
 	adding         *ui.Signal[bool]
@@ -31,15 +31,15 @@ type InputPane struct {
 	onCancelAddBookmark func()
 	// onSubmit 是 Enter 的处理函数，由 app 决定当前模式要做什么。
 	onSubmit func()
-	// onExit 是默认模式且查询为空时退出启动器的行为。
+	// onExit 是主页根页面且查询为空时退出启动器的行为。
 	onExit func()
 }
 
-// NewInputPane 连接 app 持有的查询、搜索模式和搜索引擎信号，并接收 Enter
+// NewInputPane 连接 app 持有的查询、页面状态和搜索引擎信号，并接收 Enter
 // 的处理函数。
 func NewInputPane(
 	query *ui.Signal[string],
-	searchMode *ui.Signal[launcher.SearchMode],
+	pageState *ui.Signal[launcher.PageState],
 	searchEngine *ui.Signal[string],
 	engines *ui.Signal[[]launcher.SearchEngine],
 	adding *ui.Signal[bool],
@@ -52,7 +52,7 @@ func NewInputPane(
 ) *InputPane {
 	return &InputPane{
 		query:               query,
-		searchMode:          searchMode,
+		pageState:           pageState,
 		searchEngine:        searchEngine,
 		engines:             engines,
 		adding:              adding,
@@ -65,25 +65,27 @@ func NewInputPane(
 	}
 }
 
-// View 是搜索栏：左侧是返回箭头（非默认模式时）与模式图标，中间是输入框，
-// 网页模式下输入框右侧还有搜索引擎选择器。输入框始终保持焦点，↑/↓ 由
-// ContentPane 的窗口快捷键处理。
+// View 是搜索栏：左侧是返回箭头（显式搜索模式时）与页面图标，中间是
+// 输入框，网页模式下输入框右侧还有搜索引擎选择器。输入框始终保持焦点，
+// ↑/↓ 由 ContentPane 的窗口快捷键处理。
 func (inputPane *InputPane) View() ui.Element {
 	return ui.Row().
 		Style(design.SearchBar).
 		Children(func() {
 			ui.Row().Style(design.SearchPrefix).Children(func() {
-				ui.Show(inputPane.offDefaultMode, func() {
+				ui.Show(inputPane.showsBack, func() {
 					ui.Icon(icons.Back).
 						Style(design.SearchIcon, style.Cursor(style.CursorPointer)).
 						OnClick(func() {
-							// 表单打开时，返回先取消添加，而不是切回默认搜索
-							// 模式后把表单留在原处。
+							// 表单打开时，返回先取消添加，而不是切回主页后
+							// 把表单留在原处。
 							if inputPane.formOpen() {
 								inputPane.cancelForm()
 								return
 							}
-							inputPane.searchMode.Set(launcher.DefaultMode)
+							// 回到主页根页面；如果输入框里还有查询，app 的页面
+							// 状态联动会把它转成主页混合搜索结果。
+							inputPane.pageState.Set(launcher.PageState{Kind: launcher.PageHome})
 						})
 				})
 				ui.Icon(inputPane.modeIcon).Style(design.SearchIcon)
@@ -213,11 +215,11 @@ func (inputPane *InputPane) cancelForm() {
 
 // isWebSearchMode 报告当前是否为网页搜索模式；只有该模式显示引擎选择器。
 func (inputPane *InputPane) isWebSearchMode() bool {
-	return inputPane.searchMode.Get() == launcher.ModeWeb
+	return inputPane.pageState.Get().Kind == launcher.PageWeb
 }
 
-// placeholder 返回输入框的占位文本：网页模式提示按 Enter 搜索，其余模式
-// 使用普通的搜索提示。它是一个绑定，模式变化时随之更新。
+// placeholder 返回输入框的占位文本：网页模式提示按 Enter 搜索，其余页面
+// 使用普通的搜索提示。它是一个绑定，页面状态变化时随之更新。
 func (inputPane *InputPane) placeholder() string {
 	if inputPane.isWebSearchMode() {
 		return locales.WebSearchPlaceholder()
@@ -225,14 +227,14 @@ func (inputPane *InputPane) placeholder() string {
 	return locales.Search()
 }
 
-// offDefaultMode 报告当前搜索模式是否不是默认模式；不是时在模式图标左侧显示返回箭头。
-func (inputPane *InputPane) offDefaultMode() bool {
-	return inputPane.searchMode.Get() != launcher.DefaultMode
+// showsBack 报告当前是否为显式搜索模式；显式模式在页面图标左侧显示返回箭头。
+func (inputPane *InputPane) showsBack() bool {
+	return inputPane.pageState.Get().IsExplicitMode()
 }
 
-// modeIcon 返回当前搜索模式对应的图标，未知模式回退到放大镜。
+// modeIcon 返回当前页面对应的图标，未知页面回退到放大镜。
 func (inputPane *InputPane) modeIcon() *ui.SVG {
-	return launcher.ModeIcon(inputPane.searchMode.Get())
+	return launcher.ModeIcon(inputPane.pageState.Get().Kind)
 }
 
 // Focus 把键盘焦点交给搜索输入框；视图还没建立或元素已失效时什么也不做。
@@ -251,8 +253,9 @@ func (inputPane *InputPane) Clear() {
 	}
 }
 
-// escape 按当前状态决定 Escape 的行为：添加表单打开时先关闭表单；
-// 有查询先清空；没有查询时，非默认模式退回默认模式，默认模式退出启动器。
+// escape 按当前页面状态决定 Escape 的行为：添加表单打开时先关闭表单；
+// 有查询先清空（主页混合搜索清空后回到主页根页面，显式模式保留当前显式
+// 页面）；查询为空时显式模式回到主页根页面，主页根页面退出启动器。
 func (inputPane *InputPane) escape() {
 	if inputPane.formOpen() {
 		inputPane.cancelForm()
@@ -260,10 +263,14 @@ func (inputPane *InputPane) escape() {
 	}
 	if inputPane.query.Peek() != "" {
 		inputPane.Clear()
+		page := inputPane.pageState.Peek()
+		if page.Kind == launcher.PageHomeSearch {
+			inputPane.pageState.Set(launcher.PageState{Kind: launcher.PageHome})
+		}
 		return
 	}
-	if inputPane.searchMode.Peek() != launcher.DefaultMode {
-		inputPane.searchMode.Set(launcher.DefaultMode)
+	if inputPane.pageState.Peek().Kind != launcher.PageHome {
+		inputPane.pageState.Set(launcher.PageState{Kind: launcher.PageHome})
 		return
 	}
 	if inputPane.onExit != nil {

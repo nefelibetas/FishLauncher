@@ -94,33 +94,6 @@ func (store *Store) Add(name, address, iconKey string) (Bookmark, bool, error) {
 	return item, true, nil
 }
 
-// Move 把书签相对当前位置移动 delta 格（-1 上移、+1 下移），并落盘。
-// 越界（例如最后一个书签继续下移）时不改变顺序。
-func (store *Store) Move(id string, delta int) (bool, error) {
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	from := -1
-	for i := range store.items {
-		if store.items[i].ID == id {
-			from = i
-			break
-		}
-	}
-	if from < 0 {
-		return false, nil
-	}
-	to := from + delta
-	if to < 0 || to >= len(store.items) || to == from {
-		return false, nil
-	}
-	store.items[from], store.items[to] = store.items[to], store.items[from]
-	if err := store.saveLocked(); err != nil {
-		store.items[from], store.items[to] = store.items[to], store.items[from]
-		return false, err
-	}
-	return true, nil
-}
-
 // Remove 删除指定书签并立即落盘。
 func (store *Store) Remove(id string) (bool, error) {
 	store.mu.Lock()

@@ -93,5 +93,14 @@
 	"ignorePathInvalid": "Enter a folder name without path separators",
 	"ignorePathDuplicate": "That ignored path already exists",
 	"settingsSearchEngines": "Search engines",
-	"settingsDefaultEngine": "Default"
+	"settingsDefaultEngine": "Default",
+	"mixedApps": "Apps",
+	"mixedFiles": "Files",
+	"switchMixedResults": "Switch results",
+	"settingsHomeLayout": "Home layout",
+	"settingsHomeLayoutHint": "Show the empty home page as a list or a grid; search results always use the list",
+	"homeLayoutList": "List",
+	"homeLayoutGrid": "Grid",
+	"refreshEngineIcons": "Refresh icons",
+	"refreshingEngineIcons": "Refreshing icons…"
 }

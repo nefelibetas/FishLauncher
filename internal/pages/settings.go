@@ -46,6 +46,14 @@ type SettingsOptions struct {
 	AddEngine func(name, url string) error
 	// DeleteEngine 删除指定自定义搜索引擎。
 	DeleteEngine func(string)
+	// RefreshEngineIcons 忽略本地缓存，重新获取全部引擎图标。
+	RefreshEngineIcons func()
+	// RefreshingIcons 表示图标正在刷新，用于禁用按钮并显示进度文案。
+	RefreshingIcons *ui.Signal[bool]
+	// HomeLayout 是当前主页根页面显示形式。
+	HomeLayout *ui.Signal[launcher.HomeLayout]
+	// SetHomeLayout 切换并保存主页根页面显示形式。
+	SetHomeLayout func(launcher.HomeLayout)
 	// Minimize / ToggleMaximize / Close 控制设置窗口。
 	Minimize       func()
 	ToggleMaximize func()
@@ -256,6 +264,7 @@ func (pane *SettingsPane) startupSection() {
 			locales.AutoStart(),
 		)
 		pane.shortcutRow()
+		pane.homeLayoutRow()
 		ui.Show(
 			func() bool { return pane.autoStartErr.Get() != "" },
 			func() { ui.Text(pane.autoStartErr).Style(design.SettingsError) },
@@ -295,6 +304,40 @@ func (pane *SettingsPane) shortcutRow() {
 		recorder.Label(locales.SettingsShortcut())
 		recorder.Style(design.SettingsShortcutRecorder)
 	})
+}
+
+// homeLayoutRow 是主页根页面的显示形式设置：列表或网格。
+func (pane *SettingsPane) homeLayoutRow() {
+	ui.Row().Style(design.SettingsRow).Children(func() {
+		ui.Column().Style(design.SettingsRowText).Children(func() {
+			ui.Text(locales.SettingsHomeLayout()).Style(design.SettingsRowTitle)
+			ui.Text(locales.SettingsHomeLayoutHint()).Style(design.SettingsRowHint)
+		})
+		ui.Row().Style(design.SettingsSegmented).Children(func() {
+			pane.homeLayoutOption(locales.HomeLayoutList(), launcher.HomeLayoutList)
+			pane.homeLayoutOption(locales.HomeLayoutGrid(), launcher.HomeLayoutGrid)
+		})
+	})
+}
+
+// homeLayoutOption 是分段控件中的一个布局选项。
+func (pane *SettingsPane) homeLayoutOption(label string, layout launcher.HomeLayout) {
+	ui.Box().
+		Style(design.SettingsSegment, style.Dynamic(func() style.Attr {
+			if pane.opts.HomeLayout != nil && pane.opts.HomeLayout.Get() == layout {
+				return design.SettingsSegmentActive
+			}
+			return style.Attr{}
+		})).
+		Label(label).
+		OnClick(func() {
+			if pane.opts.SetHomeLayout != nil {
+				pane.opts.SetHomeLayout(layout)
+			}
+		}).
+		Children(func() {
+			ui.Text(label)
+		})
 }
 
 // filterSection 是文件搜索的忽略路径配置：可滚动列表内逐项勾选启用、
@@ -535,10 +578,27 @@ func (pane *SettingsPane) switchRow(title, hint string, on *ui.Signal[bool], lab
 	})
 }
 
-// engineSection 是搜索引擎配置：引擎列表、默认引擎选择与添加入口。
+// engineSection 是搜索引擎配置：引擎列表、默认引擎选择、图标刷新与
+// 添加入口。
 func (pane *SettingsPane) engineSection() {
 	ui.Column().Style(design.SettingsSection).Children(func() {
-		ui.Text(locales.SettingsSearchEngines()).Style(design.SettingsSectionTitle)
+		ui.Row().Style(design.SettingsSectionHeader).Children(func() {
+			ui.Text(locales.SettingsSearchEngines()).Style(design.SettingsSectionHeading)
+			ui.Dynamic(func() {
+				refreshing := pane.opts.RefreshingIcons != nil && pane.opts.RefreshingIcons.Get()
+				label := locales.RefreshEngineIcons()
+				if refreshing {
+					label = locales.RefreshingEngineIcons()
+				}
+				ui.Button(label).
+					Disabled(refreshing).
+					OnClick(func() {
+						if !refreshing && pane.opts.RefreshEngineIcons != nil {
+							pane.opts.RefreshEngineIcons()
+						}
+					})
+			})
+		})
 		if pane.opts.Engines != nil {
 			ui.For(pane.opts.Engines, func(engine launcher.SearchEngine) string {
 				return engine.Id

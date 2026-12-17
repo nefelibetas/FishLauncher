@@ -26,16 +26,13 @@ func bookmarksFile() string {
 	return filepath.Join(dir, "FishLauncher", "bookmarks.json")
 }
 
-// refreshActionItems 把内置动作项和固定在主页的书签合并后发布给内容区。
-// 书签放在最前面，让固定项一眼可见。
+// refreshActionItems 把内置动作项和固定在主页的书签合并后按 settings.json
+// 的 homeOrder 排序发布给内容区。新出现的项追加到末尾；已删除或无效的
+// 旧 ID 会被清理。首次没有 homeOrder 时按书签原顺序在前、动作项随后初始化。
 func (l *FishLauncher) refreshActionItems() {
-	items := buildActionItems()
+	actions := buildActionItems()
 	pinned := l.Bookmarks.All()
-	if len(pinned) == 0 {
-		l.Actions.Set(items)
-		return
-	}
-	combined := make([]launcher.ContentItem, 0, len(pinned)+len(items))
+	items := make([]launcher.ContentItem, 0, len(pinned)+len(actions))
 	for _, bookmark := range pinned {
 		entry := launcher.ContentItem{
 			Id:   launcher.BookmarkId(bookmark.ID),
@@ -53,15 +50,58 @@ func (l *FishLauncher) refreshActionItems() {
 		} else {
 			entry.Icon = icons.Bookmark
 		}
-		combined = append(combined, entry)
+		items = append(items, entry)
 	}
-	combined = append(combined, items...)
-	l.Actions.Set(combined)
+	items = append(items, actions...)
+
+	byID := make(map[launcher.ItemId]launcher.ContentItem, len(items))
+	for _, item := range items {
+		byID[item.Id] = item
+	}
+	ordered := make([]launcher.ContentItem, 0, len(items))
+	order := make([]string, 0, len(items))
+	seen := make(map[launcher.ItemId]bool, len(items))
+	for _, raw := range l.settings.HomeOrder {
+		id := launcher.ItemId(raw)
+		item, ok := byID[id]
+		if !ok || seen[id] {
+			continue
+		}
+		ordered = append(ordered, item)
+		order = append(order, raw)
+		seen[id] = true
+	}
+	for _, item := range items {
+		if seen[item.Id] {
+			continue
+		}
+		ordered = append(ordered, item)
+		order = append(order, string(item.Id))
+		seen[item.Id] = true
+	}
+	l.Actions.Set(ordered)
+	if !sameStrings(order, l.settings.HomeOrder) {
+		l.settings.HomeOrder = order
+		saveSettings(l.settings)
+	}
+}
+
+// sameStrings 报告两个字符串切片是否逐项相等。
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // openAddBookmark 在主页显示添加书签表单；打开前先清空查询并回到主页。
 func (l *FishLauncher) openAddBookmark() {
-	l.SearchMode.Set(launcher.DefaultMode)
+	l.PageState.Set(launcher.PageState{Kind: launcher.PageHome})
 	l.clearQuery()
 	l.AddingBookmark.Set(true)
 }
@@ -131,18 +171,28 @@ func (l *FishLauncher) pinApp(item launcher.ContentItem) {
 	l.refreshActionItems()
 }
 
-// moveBookmark 在固定书签之间上下移动；书签整体排在预设动作之上，
-// 因此不会移动到预设动作下面。
+// moveBookmark 按整个主页顺序（书签与动作项混排）上下移动一格，并保存
+// homeOrder；与拖放排序保持一致。
 func (l *FishLauncher) moveBookmark(item launcher.ContentItem, delta int) {
-	id := strings.TrimPrefix(string(item.Id), "bookmark:")
-	moved, err := l.Bookmarks.Move(id, delta)
-	if err != nil {
-		log.Print("move bookmark: ", err)
+	items := l.Actions.Peek()
+	index := -1
+	for i := range items {
+		if items[i].Id == item.Id {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
 		return
 	}
-	if moved {
-		l.refreshActionItems()
+	next := index + delta
+	if next < 0 || next >= len(items) {
+		return
 	}
+	reordered := append([]launcher.ContentItem(nil), items...)
+	reordered[index], reordered[next] = reordered[next], reordered[index]
+	l.Actions.Set(reordered)
+	l.saveHomeOrder(reordered)
 }
 
 // deleteBookmark 删除主页固定书签并刷新动作列表。
@@ -159,7 +209,7 @@ func (l *FishLauncher) deleteBookmark(item launcher.ContentItem) {
 }
 
 // handleContextAction 执行搜索结果右键菜单中的操作，并按要求在每次操作后
-// 回到默认模式、清空查询。
+// 回到主页并清空查询。
 func (l *FishLauncher) handleContextAction(action launcher.ContextAction, item launcher.ContentItem) {
 	switch action {
 	case launcher.ContextRun, launcher.ContextCopy:

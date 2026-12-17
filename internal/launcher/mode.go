@@ -6,42 +6,74 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// SearchMode 是启动器支持的搜索模式。
-type SearchMode string
+// PageKind 描述主面板当前展示的页面。它与 Query 分离：Query 是输入框
+// 的绑定状态，PageKind 明确表达当前是主页、主页混合搜索还是某个显式模式。
+type PageKind string
 
-// 搜索模式。ModeHome 是启动器打开时的根页面（动作列表）；ModeApps 是
-// 应用搜索模式，进入后即使 Query 为空也展示全部应用。
 const (
-	ModeHome      SearchMode = "home"
-	ModeApps      SearchMode = "app"
-	ModeFiles     SearchMode = "files"
-	ModeWeb       SearchMode = "web"
-	ModeClipboard SearchMode = "clipboard"
+	// PageHome 是主页根页面，Query 恒为空，展示书签与动作项；显示为列表
+	// 还是网格由用户的 homeLayout 配置决定。
+	PageHome PageKind = "home"
+	// PageHomeSearch 是主页混合搜索结果（应用 + 文件），始终使用列表展示。
+	PageHomeSearch PageKind = "home-search"
+	// PageApps 是显式应用搜索模式，Query 为空时展示全部应用。
+	PageApps PageKind = "app"
+	// PageFiles 是显式文件搜索模式。
+	PageFiles PageKind = "files"
+	// PageWeb 是网页搜索模式。
+	PageWeb PageKind = "web"
+	// PageClipboard 是剪贴板历史模式。
+	PageClipboard PageKind = "clipboard"
 )
 
-// DefaultMode 是启动器打开时的根页面模式。
-const DefaultMode = ModeHome
+// SearchSection 是主页混合搜索结果当前查看的来源。
+type SearchSection string
 
-// AllModes 是动作列表里可进入的全部搜索模式，按展示顺序排列。
-var AllModes = []SearchMode{
-	ModeApps,
-	ModeFiles,
-	ModeWeb,
-	ModeClipboard,
+const (
+	SectionApps  SearchSection = "apps"
+	SectionFiles SearchSection = "files"
+)
+
+// PageState 是主面板的完整页面状态。Section 只在 Kind 为 PageHomeSearch
+// 时有意义；其它页面忽略它。
+type PageState struct {
+	Kind    PageKind
+	Section SearchSection
 }
 
-// ModeIcon 返回搜索模式对应的图标，未知模式回退到放大镜。
-func ModeIcon(mode SearchMode) *ui.SVG {
-	switch mode {
-	case ModeHome:
-		return icons.Search
-	case ModeApps:
+// IsExplicitMode 报告当前是否为可通过动作项进入的显式搜索模式。
+func (p PageState) IsExplicitMode() bool {
+	switch p.Kind {
+	case PageApps, PageFiles, PageWeb, PageClipboard:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsHomeSearch 报告当前是否为主页混合搜索结果。
+func (p PageState) IsHomeSearch() bool {
+	return p.Kind == PageHomeSearch
+}
+
+// AllModes 是动作列表里可进入的全部显式搜索模式，按展示顺序排列。
+var AllModes = []PageKind{
+	PageApps,
+	PageFiles,
+	PageWeb,
+	PageClipboard,
+}
+
+// ModeIcon 返回页面或搜索模式对应的图标，未知值回退到放大镜。
+func ModeIcon(kind PageKind) *ui.SVG {
+	switch kind {
+	case PageApps:
 		return icons.Apps
-	case ModeFiles:
+	case PageFiles:
 		return icons.Files
-	case ModeWeb:
+	case PageWeb:
 		return icons.Web
-	case ModeClipboard:
+	case PageClipboard:
 		return icons.Clipboard
 	default:
 		return icons.Search

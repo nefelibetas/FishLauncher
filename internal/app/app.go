@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"time"
 
 	"fishlauncher/internal/apps"
@@ -41,21 +42,25 @@ type FishLauncher struct {
 	utilityPane     *pages.UtilityPane
 	addEngineForm   *pages.AddEngineForm
 	addBookmarkForm *pages.AddBookmarkForm
-	// 共享搜索状态
-	// DefaultMode（根页面）+ Query 为空 -> ContentPane 显示动作项
+	// 共享页面状态与查询。
 	//
-	// DefaultMode + Query 非空 -> 沿用应用搜索，显示应用结果
-	//
-	// ModeApps + Query 为空 -> 显示全部应用，可直接选择
-	//
-	// 其余模式 + Query 为空 -> ContentPane 显示对应模式空态；Query 非空 -> 结果
+	// PageHome 是主页根页面（Query 恒为空），按 HomeLayout 显示网格或列表；
+	// PageHomeSearch 是主页混合搜索结果（应用 + 文件）；其余显式模式沿用
+	// 原有行为。查询由输入框绑定，页面切换由 watchPageTransitions 维护。
 	Query      *ui.Signal[string]
-	SearchMode *ui.Signal[launcher.SearchMode]
-	// 根页面且 Query 为空时 ContentPane 显示的动作项：全部搜索模式（含应用
-	// 搜索）、添加书签、固定到主页的书签，以及 Windows 上的系统动作。
+	PageState  *ui.Signal[launcher.PageState]
+	HomeLayout *ui.Signal[launcher.HomeLayout]
+	// 主页根页面的项目：全部显式搜索模式、添加书签、固定到主页的书签，
+	// 以及 Windows 上的系统动作；顺序由 settings.json 的 homeOrder 保存。
 	Actions *ui.Signal[[]launcher.ContentItem]
-	// 搜索结果
+	// 显式模式的搜索结果
 	Results *ui.Signal[[]launcher.ContentItem]
+	// 主页混合搜索的两类结果
+	MixedApps  *ui.Signal[[]launcher.ContentItem]
+	MixedFiles *ui.Signal[[]launcher.ContentItem]
+	// 主页混合搜索每类结果的选中记忆，只由主线程读写。
+	mixedAppSelection  launcher.ItemId
+	mixedFileSelection launcher.ItemId
 	// 已安装应用目录：列表、搜索和图标缓存
 	Apps *apps.Catalog
 	// 文件索引：全盘 NTFS 文件名与元数据
@@ -72,6 +77,13 @@ type FishLauncher struct {
 	SearchEngine *ui.Signal[string]
 	// 内置和自定义搜索引擎
 	Engines *ui.Signal[[]launcher.SearchEngine]
+	// RefreshingIcons 表示设置页正在手动刷新全部引擎图标。
+	RefreshingIcons *ui.Signal[bool]
+	// 引擎图标抓取的序号和最新任务表，用于丢弃过期结果；由主线程和后台
+	// goroutine 共用。
+	iconFetchMu     sync.Mutex
+	iconFetchSeq    uint64
+	iconFetchLatest map[string]uint64
 	// 是否正在显示添加搜索引擎表单
 	AddingEngine *ui.Signal[bool]
 	// 是否正在显示添加书签表单
@@ -114,11 +126,15 @@ type FishLauncher struct {
 // 指针，这样键盘导航、搜索结果和语言切换读写的是同一份状态。
 func NewLauncher() *FishLauncher {
 	query := ui.NewSignal("")
-	searchMode := ui.NewSignal(launcher.DefaultMode)
+	pageState := ui.NewSignal(launcher.PageState{Kind: launcher.PageHome})
 	actions := ui.NewSignalFunc([]launcher.ContentItem(nil), nil)
 	results := ui.NewSignalFunc([]launcher.ContentItem(nil), nil)
+	mixedApps := ui.NewSignalFunc([]launcher.ContentItem(nil), nil)
+	mixedFiles := ui.NewSignalFunc([]launcher.ContentItem(nil), nil)
 	selected := ui.NewSignal(launcher.ItemId(""))
 	stored := loadSettings()
+	stored.HomeLayout = launcher.NormalizeHomeLayout(stored.HomeLayout)
+	homeLayout := ui.NewSignal(stored.HomeLayout)
 	if stored.IgnoreRules == nil {
 		stored.IgnoreRules = files.DefaultIgnoreRules()
 	}
@@ -146,6 +162,11 @@ func NewLauncher() *FishLauncher {
 		engines = launcher.BuiltinSearchEngines()
 		stored.DeletedEngines = nil
 	}
+	for i := range engines {
+		if cached, ok := loadEngineIconCache(engines[i].Id); ok {
+			engines[i].Icon = cached
+		}
+	}
 	defaultEngine := stored.SearchEngine
 	if defaultEngine == "" || !hasSearchEngine(engines, defaultEngine) {
 		defaultEngine = engines[0].Id
@@ -153,6 +174,7 @@ func NewLauncher() *FishLauncher {
 	stored.SearchEngine = defaultEngine
 	searchEngine := ui.NewSignal(defaultEngine)
 	engineSignal := ui.NewSignalFunc(engines, launcher.SearchEnginesEqual)
+	refreshingIcons := ui.NewSignal(false)
 	adding := ui.NewSignal(false)
 	addingBookmark := ui.NewSignal(false)
 	filterOptions := files.FilterOptionsFromRules(stored.IgnoreRules)
@@ -162,12 +184,16 @@ func NewLauncher() *FishLauncher {
 	clipboardEntries := ui.NewSignalFunc([]clipboard.Entry(nil), clipboardEntriesEqual)
 	launcher := &FishLauncher{
 		Query:             query,
-		SearchMode:        searchMode,
+		PageState:         pageState,
+		HomeLayout:        homeLayout,
 		Actions:           actions,
 		Results:           results,
+		MixedApps:         mixedApps,
+		MixedFiles:        mixedFiles,
 		Selected:          selected,
 		SearchEngine:      searchEngine,
 		Engines:           engineSignal,
+		RefreshingIcons:   refreshingIcons,
 		AddingEngine:      adding,
 		AddingBookmark:    addingBookmark,
 		fileLimit:         fileLimit,
@@ -189,22 +215,40 @@ func NewLauncher() *FishLauncher {
 	launcher.Bookmarks = bookmarks.Open(bookmarksFile())
 	launcher.addEngineForm = pages.NewAddEngineForm(launcher.addSearchEngine, launcher.cancelAddEngine)
 	launcher.addBookmarkForm = pages.NewAddBookmarkForm(launcher.addBookmark, launcher.cancelAddBookmark)
-	launcher.contentPane = pages.NewContentPane(
-		query, searchMode, searchEngine, engineSignal, actions, results, selected,
-		launcher.Apps.Loading, launcher.Files.Loading, launcher.Files.Error,
-		fileHasMore, launcher.loadMoreFiles,
-		adding, launcher.addEngineForm,
-		addingBookmark, launcher.addBookmarkForm,
-		clipboardEntries,
-		launcher.activateItem, launcher.handleContextAction, launcher.Apps.Icon,
-		func() {
+	launcher.contentPane = pages.NewContentPane(pages.ContentPaneOptions{
+		Query:            query,
+		PageState:        pageState,
+		HomeLayout:       homeLayout,
+		SearchEngine:     searchEngine,
+		Engines:          engineSignal,
+		Actions:          actions,
+		Results:          results,
+		MixedApps:        mixedApps,
+		MixedFiles:       mixedFiles,
+		Selected:         selected,
+		Loading:          launcher.Apps.Loading,
+		FilesLoading:     launcher.Files.Loading,
+		FilesError:       launcher.Files.Error,
+		FilesHasMore:     fileHasMore,
+		LoadMore:         launcher.loadMoreFiles,
+		Adding:           adding,
+		AddEngine:        launcher.addEngineForm,
+		AddingBookmark:   addingBookmark,
+		AddBookmark:      launcher.addBookmarkForm,
+		ClipboardEntries: clipboardEntries,
+		Activate:         launcher.activateItem,
+		ContextAction:    launcher.handleContextAction,
+		Icon:             launcher.Apps.Icon,
+		Refocus: func() {
 			if launcher.inputPane != nil {
 				launcher.inputPane.Focus()
 			}
 		},
-	)
+		ReorderActions:     launcher.reorderHomeActions,
+		SelectMixedSection: launcher.selectMixedSection,
+	})
 	launcher.inputPane = pages.NewInputPane(
-		query, searchMode, searchEngine, engineSignal, adding, addingBookmark,
+		query, pageState, searchEngine, engineSignal, adding, addingBookmark,
 		launcher.openAddEngine, launcher.cancelAddEngine, launcher.cancelAddBookmark,
 		launcher.activateSelected, launcher.hide,
 	)
@@ -224,6 +268,10 @@ func NewLauncher() *FishLauncher {
 		SetDefaultEngine:   launcher.setDefaultEngine,
 		AddEngine:          launcher.addEngineFromSettings,
 		DeleteEngine:       launcher.deleteEngineFromSettings,
+		RefreshEngineIcons: func() { launcher.refreshEngineIcons(true) },
+		RefreshingIcons:    refreshingIcons,
+		HomeLayout:         homeLayout,
+		SetHomeLayout:      launcher.setHomeLayout,
 		Minimize: func() {
 			if launcher.settingsWindow != nil {
 				launcher.settingsWindow.Minimize()
@@ -242,6 +290,7 @@ func NewLauncher() *FishLauncher {
 
 // View 是窗口的根布局：搜索栏、分隔线、内容区。
 func (l *FishLauncher) View() {
+	l.watchPageTransitions()
 	l.watchResults()
 	// 网页模式里切换搜索引擎时同步保存为默认引擎，下次启动沿用；在设置
 	// 窗口里点选引擎走 setDefaultEngine，同样会更新这里。
@@ -280,13 +329,49 @@ func buildActionItems() []launcher.ContentItem {
 	return launcher.ActionItems()
 }
 
-// watchResults 按搜索模式生成结果：根页面输入查询或应用搜索模式查询应用
-// （应用搜索模式 Query 为空时返回全部应用）；网页模式按 Enter 直接打开
-// 浏览器；剪贴板模式按查询过滤内存历史；其余模式按各自数据源搜索。
+// watchPageTransitions 维护主页与主页混合搜索之间的状态转换：主页根页面
+// 出现非空查询进入混合搜索；混合搜索清空查询回到主页根页面。显式模式
+// 不受输入框查询影响。
+func (l *FishLauncher) watchPageTransitions() {
+	type state struct {
+		query string
+		kind  launcher.PageKind
+	}
+	ui.Watch(
+		func() state {
+			return state{
+				query: strings.TrimSpace(l.Query.Get()),
+				kind:  l.PageState.Get().Kind,
+			}
+		},
+		func(s, _ state) {
+			switch s.kind {
+			case launcher.PageHome:
+				if s.query != "" {
+					l.mixedAppSelection = ""
+					l.mixedFileSelection = ""
+					l.PageState.Set(launcher.PageState{
+						Kind:    launcher.PageHomeSearch,
+						Section: launcher.SectionApps,
+					})
+					l.Selected.Set("")
+				}
+			case launcher.PageHomeSearch:
+				if s.query == "" {
+					l.PageState.Set(launcher.PageState{Kind: launcher.PageHome})
+				}
+			}
+		},
+	)
+}
+
+// watchResults 按页面状态生成结果：主页混合搜索同时计算应用和文件两类
+// 结果；应用模式 Query 为空时返回全部应用；文件模式按查询搜索并分页；
+// 剪贴板模式按查询过滤内存历史；网页模式按 Enter 直接打开浏览器。
 func (l *FishLauncher) watchResults() {
 	type state struct {
 		query          string
-		mode           launcher.SearchMode
+		kind           launcher.PageKind
 		version        int
 		filesVersion   int
 		filesLimit     int
@@ -296,7 +381,7 @@ func (l *FishLauncher) watchResults() {
 		func() state {
 			return state{
 				query:          l.Query.Get(),
-				mode:           l.SearchMode.Get(),
+				kind:           l.PageState.Get().Kind,
 				version:        l.Apps.Version.Get(),
 				filesVersion:   l.Files.Version.Get(),
 				filesLimit:     l.fileLimit.Get(),
@@ -304,37 +389,118 @@ func (l *FishLauncher) watchResults() {
 			}
 		},
 		func(s state, prev state) {
-			// 查询或模式改变后回到第一页；同一查询继续用已加载的 limit。
-			if s.mode == launcher.ModeFiles &&
-				(s.query != prev.query || s.mode != prev.mode) &&
+			fileSearch := s.kind == launcher.PageFiles || s.kind == launcher.PageHomeSearch
+			// 查询或页面切换到文件结果时回到第一页；同一查询继续用已加载
+			// 的 limit。切换混合搜索的应用/文件标签不重置已加载页数。
+			if fileSearch &&
+				(s.query != prev.query || s.kind != prev.kind) &&
 				s.filesLimit != files.PageSize {
 				l.fileLimit.Set(files.PageSize)
 				return
 			}
-			var items []launcher.ContentItem
-			switch s.mode {
-			case launcher.ModeApps:
-				items = l.Apps.Search(s.query, launcher.ModeApps)
-			case launcher.DefaultMode:
-				// 根页面直接输入关键词时仍按应用搜索，保留原来的快捷搜索习惯。
-				if s.query != "" {
-					items = l.Apps.Search(s.query, launcher.ModeApps)
+			switch s.kind {
+			case launcher.PageApps:
+				l.Results.Set(l.Apps.Search(s.query))
+				if l.fileHasMore.Peek() {
+					l.fileHasMore.Set(false)
 				}
-			case launcher.ModeFiles:
+			case launcher.PageHomeSearch:
+				// 两类结果同时计算，Tab 切换当前来源时无需重新搜索。
+				apps := l.Apps.Search(s.query)
 				limit := max(s.filesLimit, files.PageSize)
 				results, hasMore := l.Files.SearchLimit(s.query, limit)
-				items = fileContentItems(results, s.query)
+				l.MixedApps.Set(apps)
+				l.MixedFiles.Set(fileContentItems(results, s.query))
 				l.fileHasMore.Set(hasMore)
-			case launcher.ModeClipboard:
+			case launcher.PageFiles:
+				limit := max(s.filesLimit, files.PageSize)
+				results, hasMore := l.Files.SearchLimit(s.query, limit)
+				l.Results.Set(fileContentItems(results, s.query))
+				l.fileHasMore.Set(hasMore)
+			case launcher.PageClipboard:
 				entries := clipboard.Filter(l.ClipboardEntries.Peek(), s.query)
-				items = clipboardContentItems(entries, s.query)
+				l.Results.Set(clipboardContentItems(entries, s.query))
+				if l.fileHasMore.Peek() {
+					l.fileHasMore.Set(false)
+				}
+			case launcher.PageHome, launcher.PageWeb:
+				if l.fileHasMore.Peek() {
+					l.fileHasMore.Set(false)
+				}
+				l.Results.Set(nil)
 			}
-			if s.mode != launcher.ModeFiles {
-				l.fileHasMore.Set(false)
-			}
-			l.Results.Set(items)
 		},
 	)
+}
+
+// selectMixedSection 切换主页混合搜索的当前类别，并记住两个类别各自的
+// 选中项。切换后把 Selected 恢复为新类别上次的选中项（不存在时由内容区
+// 的选中项校验落到第一项）。
+func (l *FishLauncher) selectMixedSection(section launcher.SearchSection) {
+	page := l.PageState.Peek()
+	if page.Kind != launcher.PageHomeSearch || page.Section == section {
+		return
+	}
+	switch page.Section {
+	case launcher.SectionApps:
+		l.mixedAppSelection = l.Selected.Peek()
+	case launcher.SectionFiles:
+		l.mixedFileSelection = l.Selected.Peek()
+	}
+	page.Section = section
+	l.PageState.Set(page)
+	remembered := launcher.ItemId("")
+	if section == launcher.SectionFiles {
+		remembered = l.mixedFileSelection
+	} else {
+		remembered = l.mixedAppSelection
+	}
+	l.Selected.Set(remembered)
+}
+
+// reorderHomeActions 把主页项拖放后的新顺序发布给内容区并持久化。
+func (l *FishLauncher) reorderHomeActions(rows []int, to int) {
+	items := l.Actions.Peek()
+	if len(items) == 0 {
+		return
+	}
+	moved := ui.MoveItems(items, rows, to)
+	l.Actions.Set(moved)
+	l.saveHomeOrder(moved)
+}
+
+// saveHomeOrder 把主页项的 ItemId 顺序写入 settings.json 的 homeOrder。
+func (l *FishLauncher) saveHomeOrder(items []launcher.ContentItem) {
+	order := make([]string, len(items))
+	for i, item := range items {
+		order[i] = string(item.Id)
+	}
+	if len(order) == len(l.settings.HomeOrder) {
+		same := true
+		for i := range order {
+			if order[i] != l.settings.HomeOrder[i] {
+				same = false
+				break
+			}
+		}
+		if same {
+			return
+		}
+	}
+	l.settings.HomeOrder = order
+	saveSettings(l.settings)
+}
+
+// setHomeLayout 切换主页根页面的显示形式并保存到 settings.json。
+func (l *FishLauncher) setHomeLayout(layout launcher.HomeLayout) {
+	normalized := launcher.NormalizeHomeLayout(layout)
+	if l.HomeLayout.Peek() != normalized {
+		l.HomeLayout.Set(normalized)
+	}
+	if l.settings.HomeLayout != normalized {
+		l.settings.HomeLayout = normalized
+		saveSettings(l.settings)
+	}
 }
 
 // clipboardCapture 是一次系统剪贴板变化的完整快照和发生时间。
@@ -509,8 +675,8 @@ func (launcher *FishLauncher) Show() {
 	launcher.Panel.Invalidate()
 }
 
-// hide 隐藏面板并保留当前查询、模式与选中项；重新打开时继续上一次的
-// 搜索。需要清空或退出时由 Escape 的处理决定。
+// hide 隐藏面板并保留当前查询、页面状态与选中项；重新打开时继续上一次
+// 的搜索。需要清空或退出时由 Escape 的处理决定。
 func (launcher *FishLauncher) hide() {
 	launcher.Panel.Hide()
 }
@@ -522,9 +688,9 @@ func (launcher *FishLauncher) clearQuery() {
 	}
 }
 
-// resetToRoot 在执行条目或网页搜索后清空查询、回到默认模式并隐藏面板。
+// resetToRoot 在执行条目或网页搜索后清空查询、回到主页根页面并隐藏面板。
 //
-// 面板隐藏期间不会绘制新帧，清空输入和退回默认模式的变化如果带过渡，
+// 面板隐藏期间不会绘制新帧，清空输入和退回主页的变化如果带过渡，
 // 会留到下次唤起才播放。这里先禁用动画，让这些变化直接落到根状态，
 // 下次打开就是干净的空查询页面。
 func (l *FishLauncher) resetToRoot() {
@@ -538,7 +704,7 @@ func (l *FishLauncher) resetToRoot() {
 	ui.Current().DisableAnimations()
 }
 
-// returnToRoot 清空查询并回到默认页面，但保持面板打开；用于固定在主页
+// returnToRoot 清空查询并回到主页根页面，但保持面板打开；用于固定在主页
 // 等不应关闭启动器的操作。
 func (l *FishLauncher) returnToRoot() {
 	l.clearToRoot()
@@ -547,13 +713,13 @@ func (l *FishLauncher) returnToRoot() {
 	}
 }
 
-// clearToRoot 禁用动画后清空查询、切回默认模式，并立即应用这一帧。
+// clearToRoot 禁用动画后清空查询、切回主页根页面，并立即应用这一帧。
 func (l *FishLauncher) clearToRoot() {
 	context := ui.Current()
 	context.DisableAnimations()
 	l.clearQuery()
-	l.SearchMode.Set(launcher.DefaultMode)
-	// 先把信号变化应用到界面，避免清空输入和退回默认模式留下过渡。
+	l.PageState.Set(launcher.PageState{Kind: launcher.PageHome})
+	// 先把信号变化应用到界面，避免清空输入和退回主页留下过渡。
 	ui.Flush()
 }
 
@@ -615,8 +781,9 @@ func (launcher *FishLauncher) Ready() {
 	// 文件索引在启动时建立一次；没有管理员权限时由内容区显示提示。
 	launcher.Files.Load()
 	go launcher.Apps.Poll()
-	// 全部引擎的站点图标要等面板存在后再异步回到主线程更新。
-	launcher.refreshEngineIcons()
+	// 全部引擎的站点图标要等面板存在后再异步回到主线程更新；已有本地
+	// 缓存的引擎不再请求网络。
+	launcher.refreshEngineIcons(false)
 	// 剪贴板监听在应用运行期间持续记录完整快照；首次启动先记录当前内容。
 	go launcher.processClipboardCaptures()
 	mygo.Clipboard.OnChanged(launcher.captureClipboard)
@@ -637,10 +804,10 @@ func (l *FishLauncher) activateSelectedAsAdmin() {
 	l.runAsAdmin(item)
 }
 
-// activateSelected 处理输入框的 Enter：网页模式直接用默认浏览器搜索，
-// 其余模式激活列表中的选中项。
+// activateSelected 处理输入框的 Enter：网页页面直接用默认浏览器搜索，
+// 其余页面激活列表中的选中项。
 func (l *FishLauncher) activateSelected() {
-	if l.SearchMode.Peek() == launcher.ModeWeb {
+	if l.PageState.Peek().Kind == launcher.PageWeb {
 		query := strings.TrimSpace(l.Query.Peek())
 		if query == "" {
 			return
@@ -658,8 +825,12 @@ func (l *FishLauncher) activateSelected() {
 
 // activateItem 启动选中的应用，或执行动作项对应的系统动作。
 // loadMoreFiles 把文件搜索上限增加一页；watchResults 会按新上限重建结果。
+// 只有显式文件页面或主页混合搜索当前查看文件结果时允许加载。
 func (l *FishLauncher) loadMoreFiles() {
-	if l.SearchMode.Peek() != launcher.ModeFiles || !l.fileHasMore.Peek() {
+	page := l.PageState.Peek()
+	if (page.Kind != launcher.PageFiles &&
+		!(page.Kind == launcher.PageHomeSearch && page.Section == launcher.SectionFiles)) ||
+		!l.fileHasMore.Peek() {
 		return
 	}
 	l.fileLimit.Set(l.fileLimit.Peek() + files.PageSize)
@@ -672,10 +843,10 @@ func (l *FishLauncher) activateItem(item launcher.ContentItem) {
 			l.inputPane.Focus()
 		}
 	}()
-	// 搜索模式动作只切换模式，不隐藏面板；输入框继续持有焦点。
+	// 显式搜索模式动作只切换页面，不隐藏面板；输入框继续持有焦点。
 	for _, mode := range launcher.AllModes {
 		if item.Id == launcher.ActionModeId(mode) {
-			l.SearchMode.Set(mode)
+			l.PageState.Set(launcher.PageState{Kind: mode})
 			return
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"fishlauncher/internal/design"
 	"fishlauncher/internal/icons"
@@ -17,7 +18,7 @@ import (
 	"fishlauncher/locales"
 )
 
-// storedEngine 是自定义引擎落盘的最小字段；站点图标每次启动从站点地址获取。
+// storedEngine 是自定义引擎落盘的最小字段；站点图标缓存在本地缓存目录。
 type storedEngine struct {
 	Id   string `json:"id"`
 	Name string `json:"name"`
@@ -32,7 +33,8 @@ func customEnginesFile() string {
 	return filepath.Join(dir, "FishLauncher", "search-engines.json")
 }
 
-// loadCustomEngines 读取自定义引擎，图标先用网络图标占位，之后异步替换。
+// loadCustomEngines 读取自定义引擎，图标先用网络占位，稍后由启动流程填入
+// 本地缓存或异步从站点获取。
 func loadCustomEngines() []launcher.SearchEngine {
 	data, err := os.ReadFile(customEnginesFile())
 	if err != nil {
@@ -148,7 +150,7 @@ func (l *FishLauncher) addSearchEngine(name, template string) error {
 		l.inputPane.Focus()
 	}
 	// 先显示网络图标占位，站点图标到达后只替换该引擎的图标。
-	go l.fetchEngineIcon(engine)
+	go l.fetchEngineIcon(engine, false)
 	return nil
 }
 
@@ -165,7 +167,7 @@ func (l *FishLauncher) addEngineFromSettings(name, template string) error {
 	next = append(next, engine)
 	l.Engines.Set(next)
 	saveCustomEngines(next)
-	go l.fetchEngineIcon(engine)
+	go l.fetchEngineIcon(engine, false)
 	return nil
 }
 
@@ -202,6 +204,8 @@ func (l *FishLauncher) deleteEngineFromSettings(id string) {
 			saveSettings(l.settings)
 		}
 	}
+	l.invalidateEngineIconFetch(id)
+	removeEngineIconCache(id)
 	if l.SearchEngine.Peek() == id || l.settings.SearchEngine == id {
 		l.setDefaultEngine(next[0].Id)
 	}
@@ -228,35 +232,67 @@ func validEngineURL(template string) bool {
 	return err == nil && parsed.Host != "" && (parsed.Scheme == "http" || parsed.Scheme == "https")
 }
 
-// refreshEngineIcons 为全部引擎（内置与自定义）异步获取站点图标，替换
-// 启动时的通用占位图标。
-func (l *FishLauncher) refreshEngineIcons() {
-	for _, engine := range l.Engines.Peek() {
-		go l.fetchEngineIcon(engine)
+// refreshEngineIcons 异步获取全部引擎（内置与自定义）的站点图标。
+// force 为 false 时只处理尚无本地缓存的引擎；force 为 true 时忽略缓存，
+// 重新抓取全部引擎并更新设置页的刷新状态。
+func (l *FishLauncher) refreshEngineIcons(force bool) {
+	engines := append([]launcher.SearchEngine(nil), l.Engines.Peek()...)
+	if !force {
+		for _, engine := range engines {
+			go l.fetchEngineIcon(engine, false)
+		}
+		return
 	}
+	if l.RefreshingIcons == nil || l.RefreshingIcons.Peek() {
+		return
+	}
+	l.RefreshingIcons.Set(true)
+	go func() {
+		var wg sync.WaitGroup
+		for _, engine := range engines {
+			wg.Add(1)
+			go func(engine launcher.SearchEngine) {
+				defer wg.Done()
+				l.fetchEngineIcon(engine, true)
+			}(engine)
+		}
+		wg.Wait()
+		if l.Panel != nil {
+			l.Panel.Update(func() {
+				l.RefreshingIcons.Set(false)
+			})
+		}
+	}()
 }
 
-// fetchEngineIcon 在后台读取站点图标，成功后回到主线程替换对应引擎。
-func (l *FishLauncher) fetchEngineIcon(engine launcher.SearchEngine) {
-	icon := fetchSiteIcon(engine.URL)
-	if icon == nil {
+// fetchEngineIcon 在后台读取站点图标：先查本地缓存（除非强制刷新），
+// 成功后写回缓存并回到主线程替换对应引擎。过期任务的结果会被丢弃。
+func (l *FishLauncher) fetchEngineIcon(engine launcher.SearchEngine, force bool) {
+	if !force && engine.Icon != nil && engine.Icon != icons.Web {
+		// 启动时已经从缓存填入图标，不再访问网络。
 		return
 	}
-	if l.Panel == nil {
-		return
-	}
-	l.Panel.Update(func() {
-		engines := l.Engines.Peek()
-		next := make([]launcher.SearchEngine, len(engines))
-		copy(next, engines)
-		for i := range next {
-			if next[i].Id == engine.Id {
-				next[i].Icon = icon
-				l.Engines.Set(next)
-				return
-			}
+	seq := l.beginEngineIconFetch(engine.Id)
+	if !force {
+		if cached, ok := loadEngineIconCache(engine.Id); ok {
+			l.setEngineIconIfLatest(engine.Id, cached, seq)
+			return
 		}
-	})
+	}
+	icon, data := fetchSiteIcon(engine.URL)
+	if icon == nil || len(data) == 0 {
+		return
+	}
+	l.iconFetchMu.Lock()
+	if l.iconFetchLatest[engine.Id] != seq {
+		l.iconFetchMu.Unlock()
+		return
+	}
+	if err := saveEngineIconCache(engine.Id, data); err != nil {
+		log.Print("save engine icon: ", err)
+	}
+	l.iconFetchMu.Unlock()
+	l.setEngineIconIfLatest(engine.Id, icon, seq)
 }
 
 // fetchSiteIcon 移至 favicon.go：支持 ICO 解码、首页 <link rel="icon"> 发现

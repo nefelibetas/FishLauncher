@@ -43,6 +43,10 @@ const (
 	SettingsWindowMinW     = 560 // 设置窗口最小宽度
 	SettingsWindowMinH     = 420 // 设置窗口最小高度
 	IgnoreListHeight       = 200 // 忽略路径列表滚动容器高度
+	HomeGridCellWidth      = 120 // 主页网格单元格最小宽度
+	HomeGridCellHeight     = 88  // 主页网格单元格高度
+	HomeGridPadding        = SpaceSM
+	HomeGridGap            = SpaceSM
 )
 
 // 圆角。

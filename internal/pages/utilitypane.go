@@ -55,6 +55,9 @@ func (pane *UtilityPane) View() ui.Element {
 		ui.Row().Style(design.UtilityHints).Children(func() {
 			ui.Dynamic(func() {
 				label, admin := pane.hints()
+				if pane.contentPane != nil && pane.contentPane.isHomeSearch() {
+					utilityHint("Tab", locales.SwitchMixedResults())
+				}
 				utilityHint("Enter", label)
 				if admin {
 					utilityHint("Ctrl + Enter", locales.ContextRunAsAdmin())
@@ -104,7 +107,7 @@ func (pane *UtilityPane) hints() (label string, admin bool) {
 			return locales.ContextRun(), false
 		}
 	}
-	if contentPane.searchMode.Get() == launcher.ModeWeb &&
+	if contentPane.pageState.Get().Kind == launcher.PageWeb &&
 		strings.TrimSpace(contentPane.query.Get()) != "" {
 		return locales.Search(), false
 	}
