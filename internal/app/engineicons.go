@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"fishlauncher/internal/launcher"
+	"koi/internal/launcher"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -18,7 +18,7 @@ func engineIconsDir() string {
 	if err != nil {
 		dir = os.TempDir()
 	}
-	return filepath.Join(dir, "FishLauncher", "icons")
+	return filepath.Join(dir, "Koi", "icons")
 }
 
 // engineIconCachePath 由引擎 Id 的 SHA-256 生成缓存文件名。自定义引擎 Id
@@ -57,7 +57,7 @@ func removeEngineIconCache(id string) {
 
 // beginEngineIconFetch 为引擎开始一次图标抓取并返回序号；同一引擎的新
 // 任务会让旧任务的结果失效。
-func (l *FishLauncher) beginEngineIconFetch(id string) uint64 {
+func (l *Launcher) beginEngineIconFetch(id string) uint64 {
 	l.iconFetchMu.Lock()
 	defer l.iconFetchMu.Unlock()
 	l.iconFetchSeq++
@@ -69,14 +69,14 @@ func (l *FishLauncher) beginEngineIconFetch(id string) uint64 {
 }
 
 // isLatestEngineIconFetch 报告序号 seq 是否仍是该引擎最新的抓取任务。
-func (l *FishLauncher) isLatestEngineIconFetch(id string, seq uint64) bool {
+func (l *Launcher) isLatestEngineIconFetch(id string, seq uint64) bool {
 	l.iconFetchMu.Lock()
 	defer l.iconFetchMu.Unlock()
 	return l.iconFetchLatest[id] == seq
 }
 
 // invalidateEngineIconFetch 让该引擎所有在途抓取结果失效，用于删除引擎。
-func (l *FishLauncher) invalidateEngineIconFetch(id string) {
+func (l *Launcher) invalidateEngineIconFetch(id string) {
 	l.iconFetchMu.Lock()
 	defer l.iconFetchMu.Unlock()
 	delete(l.iconFetchLatest, id)
@@ -84,7 +84,7 @@ func (l *FishLauncher) invalidateEngineIconFetch(id string) {
 
 // setEngineIconIfLatest 在后台抓取完成后回到主线程替换对应引擎图标；
 // 若期间已有更新的一次抓取（例如手动刷新），丢弃这次结果。
-func (l *FishLauncher) setEngineIconIfLatest(id string, icon ui.ImageSource, seq uint64) {
+func (l *Launcher) setEngineIconIfLatest(id string, icon ui.ImageSource, seq uint64) {
 	if l.Panel == nil {
 		return
 	}

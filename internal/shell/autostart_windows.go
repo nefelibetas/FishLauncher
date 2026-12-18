@@ -17,7 +17,7 @@ import (
 )
 
 // autoStartTaskName 是登录时以最高权限运行启动器的计划任务名。
-const autoStartTaskName = "FishLauncher"
+const autoStartTaskName = "Koi"
 
 // createNoWindow 让 schtasks.exe 不创建控制台窗口。
 const createNoWindow = 0x08000000
@@ -32,7 +32,7 @@ const createNoWindow = 0x08000000
 const autostartTaskXML = `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <URI>\FishLauncher</URI>
+    <URI>\Koi</URI>
   </RegistrationInfo>
   <Principals>
     <Principal id="Author">
@@ -128,7 +128,7 @@ func setAutostart(enabled bool) error {
 		return fmt.Errorf("cannot determine current user for autostart task")
 	}
 	definition := fmt.Sprintf(autostartTaskXML, escapeXMLText(userID), escapeXMLText(exe))
-	file, err := os.CreateTemp("", "fishlauncher-task-*.xml")
+	file, err := os.CreateTemp("", "koi-task-*.xml")
 	if err != nil {
 		return err
 	}

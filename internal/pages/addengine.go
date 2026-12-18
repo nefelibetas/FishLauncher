@@ -3,8 +3,8 @@ package pages
 import (
 	"strings"
 
-	"fishlauncher/internal/design"
-	"fishlauncher/locales"
+	"koi/internal/design"
+	"koi/locales"
 
 	"github.com/egoist/mygo/ui"
 )

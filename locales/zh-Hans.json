@@ -274,7 +274,7 @@
 	"windowClose": "关闭",
 	"settingsStartup": "启动",
 	"autoStart": "开机自启动",
-	"autoStartHint": "登录 Windows 时以管理员权限启动 FishLauncher",
+	"autoStartHint": "登录 Windows 时以管理员权限启动 Koi",
 	"autoStartFailed": "设置开机自启动失败，请确认已以管理员身份运行",
 	"settingsShortcut": "唤出快捷键",
 	"settingsShortcutHint": "点击右侧录制新的全局快捷键，按 Esc 取消",

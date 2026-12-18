@@ -12,10 +12,10 @@ import (
 	"strings"
 	"sync"
 
-	"fishlauncher/internal/design"
-	"fishlauncher/internal/icons"
-	"fishlauncher/internal/launcher"
-	"fishlauncher/locales"
+	"koi/internal/design"
+	"koi/internal/icons"
+	"koi/internal/launcher"
+	"koi/locales"
 )
 
 // storedEngine 是自定义引擎落盘的最小字段；站点图标缓存在本地缓存目录。
@@ -30,7 +30,7 @@ func customEnginesFile() string {
 	if err != nil {
 		dir = os.TempDir()
 	}
-	return filepath.Join(dir, "FishLauncher", "search-engines.json")
+	return filepath.Join(dir, "Koi", "search-engines.json")
 }
 
 // loadCustomEngines 读取自定义引擎，图标先用网络占位，稍后由启动流程填入
@@ -89,12 +89,12 @@ func saveCustomEngines(engines []launcher.SearchEngine) {
 }
 
 // openAddEngine 显示添加搜索引擎表单。
-func (l *FishLauncher) openAddEngine() {
+func (l *Launcher) openAddEngine() {
 	l.AddingEngine.Set(true)
 }
 
 // cancelAddEngine 关闭表单并把焦点还给搜索框。
-func (l *FishLauncher) cancelAddEngine() {
+func (l *Launcher) cancelAddEngine() {
 	l.AddingEngine.Set(false)
 	if l.inputPane != nil {
 		l.inputPane.Focus()
@@ -133,7 +133,7 @@ func buildSearchEngine(name, template string, existing []launcher.SearchEngine) 
 }
 
 // addSearchEngine 校验并追加一个自定义引擎，随后异步获取站点图标。
-func (l *FishLauncher) addSearchEngine(name, template string) error {
+func (l *Launcher) addSearchEngine(name, template string) error {
 	engines := l.Engines.Peek()
 	engine, err := buildSearchEngine(name, template, engines)
 	if err != nil {
@@ -156,7 +156,7 @@ func (l *FishLauncher) addSearchEngine(name, template string) error {
 
 // addEngineFromSettings 在设置窗口里校验并追加自定义引擎；不改当前默认
 // 引擎，用户可以在列表里点选。
-func (l *FishLauncher) addEngineFromSettings(name, template string) error {
+func (l *Launcher) addEngineFromSettings(name, template string) error {
 	engines := l.Engines.Peek()
 	engine, err := buildSearchEngine(name, template, engines)
 	if err != nil {
@@ -174,7 +174,7 @@ func (l *FishLauncher) addEngineFromSettings(name, template string) error {
 // deleteEngineFromSettings 删除内置或自定义引擎；内置引擎的删除记入
 // settings.json，自定义引擎从 search-engines.json 移除。至少保留一个引擎，
 // 如果删掉的是当前默认引擎，则回退到剩余列表的第一个并保存。
-func (l *FishLauncher) deleteEngineFromSettings(id string) {
+func (l *Launcher) deleteEngineFromSettings(id string) {
 	engines := l.Engines.Peek()
 	if len(engines) <= 1 {
 		return
@@ -235,7 +235,7 @@ func validEngineURL(template string) bool {
 // refreshEngineIcons 异步获取全部引擎（内置与自定义）的站点图标。
 // force 为 false 时只处理尚无本地缓存的引擎；force 为 true 时忽略缓存，
 // 重新抓取全部引擎并更新设置页的刷新状态。
-func (l *FishLauncher) refreshEngineIcons(force bool) {
+func (l *Launcher) refreshEngineIcons(force bool) {
 	engines := append([]launcher.SearchEngine(nil), l.Engines.Peek()...)
 	if !force {
 		for _, engine := range engines {
@@ -267,7 +267,7 @@ func (l *FishLauncher) refreshEngineIcons(force bool) {
 
 // fetchEngineIcon 在后台读取站点图标：先查本地缓存（除非强制刷新），
 // 成功后写回缓存并回到主线程替换对应引擎。过期任务的结果会被丢弃。
-func (l *FishLauncher) fetchEngineIcon(engine launcher.SearchEngine, force bool) {
+func (l *Launcher) fetchEngineIcon(engine launcher.SearchEngine, force bool) {
 	if !force && engine.Icon != nil && engine.Icon != icons.Web {
 		// 启动时已经从缓存填入图标，不再访问网络。
 		return

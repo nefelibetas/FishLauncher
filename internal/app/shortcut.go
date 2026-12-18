@@ -31,7 +31,7 @@ func initialShortcut(stored *string) string {
 
 // pauseShortcut 在设置页开始录制快捷键时临时注销全局快捷键，避免系统先
 // 拦下用户按下的组合键。
-func (l *FishLauncher) pauseShortcut() {
+func (l *Launcher) pauseShortcut() {
 	if l.activeShortcut == "" {
 		return
 	}
@@ -41,7 +41,7 @@ func (l *FishLauncher) pauseShortcut() {
 
 // applyShortcut 把设置页录制的新快捷键写入配置、托盘菜单并重新注册全局
 // 快捷键。清除快捷键时加速键为空，只注销不再注册。
-func (l *FishLauncher) applyShortcut(shortcut ui.KeyShortcut) {
+func (l *Launcher) applyShortcut(shortcut ui.KeyShortcut) {
 	accelerator := shortcut.Accelerator()
 	if l.settings.Shortcut == nil || *l.settings.Shortcut != accelerator {
 		value := accelerator
@@ -59,7 +59,7 @@ func (l *FishLauncher) applyShortcut(shortcut ui.KeyShortcut) {
 
 // bindGlobalShortcut 让当前注册的全局快捷键与 accelerator 一致。空字符串
 // 表示不注册全球快捷键；重复调用同一值时短路，避免重复注册。
-func (l *FishLauncher) bindGlobalShortcut(accelerator string) {
+func (l *Launcher) bindGlobalShortcut(accelerator string) {
 	if l.activeShortcut == accelerator &&
 		(accelerator == "" || mygo.GlobalShortcut.IsRegistered(accelerator)) {
 		return

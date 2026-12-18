@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"fishlauncher/internal/modules/ntfs"
+	"koi/internal/modules/ntfs"
 )
 
 type fakeScanner struct {

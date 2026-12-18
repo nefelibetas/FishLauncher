@@ -24,7 +24,7 @@ func ResolvePath(path string) string {
 
 // ShellHelperFlag 是内部 shell 辅助进程的命令行标志。启动器以管理员
 // 权限运行时，用它拉起一个普通权限的同程序子进程来执行 shell 动词。
-const ShellHelperFlag = "--fishlauncher-shell"
+const ShellHelperFlag = "--koi-shell"
 
 // Open 以当前登录用户的普通权限打开文件、目录、应用项或网址。
 // 启动器自身是管理员进程时，会经由普通权限的辅助进程转交 ShellExecute，

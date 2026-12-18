@@ -4,8 +4,8 @@ import (
 	"net/url"
 	"strings"
 
-	"fishlauncher/internal/design"
-	"fishlauncher/internal/icons"
+	"koi/internal/design"
+	"koi/internal/icons"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"

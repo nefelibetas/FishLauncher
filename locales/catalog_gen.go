@@ -1210,13 +1210,13 @@ func (msgs Messages) AutoStart() string {
 	return Catalog.Format(msgs.locale, "autoStart", nil)
 }
 
-// AutoStartHint says "登录 Windows 时以管理员权限启动 FishLauncher"
+// AutoStartHint says "登录 Windows 时以管理员权限启动 Koi"
 // in the language the app shows.
 func AutoStartHint() string {
 	return i18n.Say(func(l string) string { return In(l).AutoStartHint() })
 }
 
-// AutoStartHint says "登录 Windows 时以管理员权限启动 FishLauncher"
+// AutoStartHint says "登录 Windows 时以管理员权限启动 Koi"
 // in the language of msgs.
 func (msgs Messages) AutoStartHint() string {
 	return Catalog.Format(msgs.locale, "autoStartHint", nil)

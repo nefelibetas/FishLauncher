@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"fishlauncher/internal/modules/ntfs"
+	"koi/internal/modules/ntfs"
 )
 
 func TestDatabaseRoundTripAndUSNCatchUp(t *testing.T) {

@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"fishlauncher/internal/icons"
-	"fishlauncher/internal/launcher"
-	"fishlauncher/internal/shell"
-	"fishlauncher/locales"
+	"koi/internal/icons"
+	"koi/internal/launcher"
+	"koi/internal/shell"
+	"koi/locales"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
@@ -23,13 +23,13 @@ func bookmarksFile() string {
 	if err != nil {
 		dir = os.TempDir()
 	}
-	return filepath.Join(dir, "FishLauncher", "bookmarks.json")
+	return filepath.Join(dir, "Koi", "bookmarks.json")
 }
 
 // refreshActionItems 把内置动作项和固定在主页的书签合并后按 settings.json
 // 的 homeOrder 排序发布给内容区。新出现的项追加到末尾；已删除或无效的
 // 旧 ID 会被清理。首次没有 homeOrder 时按书签原顺序在前、动作项随后初始化。
-func (l *FishLauncher) refreshActionItems() {
+func (l *Launcher) refreshActionItems() {
 	actions := buildActionItems()
 	pinned := l.Bookmarks.All()
 	items := make([]launcher.ContentItem, 0, len(pinned)+len(actions))
@@ -100,14 +100,14 @@ func sameStrings(a, b []string) bool {
 }
 
 // openAddBookmark 在主页显示添加书签表单；打开前先清空查询并回到主页。
-func (l *FishLauncher) openAddBookmark() {
+func (l *Launcher) openAddBookmark() {
 	l.PageState.Set(launcher.PageState{Kind: launcher.PageHome})
 	l.clearQuery()
 	l.AddingBookmark.Set(true)
 }
 
 // cancelAddBookmark 关闭添加书签表单并把焦点还给搜索框。
-func (l *FishLauncher) cancelAddBookmark() {
+func (l *Launcher) cancelAddBookmark() {
 	l.AddingBookmark.Set(false)
 	if l.inputPane != nil {
 		l.inputPane.Focus()
@@ -115,7 +115,7 @@ func (l *FishLauncher) cancelAddBookmark() {
 }
 
 // addBookmark 校验并保存手动添加的书签，成功后刷新主页动作列表。
-func (l *FishLauncher) addBookmark(name, address string) error {
+func (l *Launcher) addBookmark(name, address string) error {
 	name = strings.TrimSpace(name)
 	address = strings.TrimSpace(address)
 	if name == "" {
@@ -155,7 +155,7 @@ func validBookmarkAddress(address string) bool {
 
 // pinApp 把应用固定到主页：地址使用解析后的真实路径，名称使用应用名，
 // 并保存应用路径以便主页复用应用图标。
-func (l *FishLauncher) pinApp(item launcher.ContentItem) {
+func (l *Launcher) pinApp(item launcher.ContentItem) {
 	app, ok := l.Apps.App(item.Id)
 	if !ok {
 		return
@@ -173,7 +173,7 @@ func (l *FishLauncher) pinApp(item launcher.ContentItem) {
 
 // moveBookmark 按整个主页顺序（书签与动作项混排）上下移动一格，并保存
 // homeOrder；与拖放排序保持一致。
-func (l *FishLauncher) moveBookmark(item launcher.ContentItem, delta int) {
+func (l *Launcher) moveBookmark(item launcher.ContentItem, delta int) {
 	items := l.Actions.Peek()
 	index := -1
 	for i := range items {
@@ -196,7 +196,7 @@ func (l *FishLauncher) moveBookmark(item launcher.ContentItem, delta int) {
 }
 
 // deleteBookmark 删除主页固定书签并刷新动作列表。
-func (l *FishLauncher) deleteBookmark(item launcher.ContentItem) {
+func (l *Launcher) deleteBookmark(item launcher.ContentItem) {
 	id := strings.TrimPrefix(string(item.Id), "bookmark:")
 	removed, err := l.Bookmarks.Remove(id)
 	if err != nil {
@@ -210,7 +210,7 @@ func (l *FishLauncher) deleteBookmark(item launcher.ContentItem) {
 
 // handleContextAction 执行搜索结果右键菜单中的操作，并按要求在每次操作后
 // 回到主页并清空查询。
-func (l *FishLauncher) handleContextAction(action launcher.ContextAction, item launcher.ContentItem) {
+func (l *Launcher) handleContextAction(action launcher.ContextAction, item launcher.ContentItem) {
 	switch action {
 	case launcher.ContextRun, launcher.ContextCopy:
 		l.activateItem(item)
@@ -256,7 +256,7 @@ func (l *FishLauncher) handleContextAction(action launcher.ContextAction, item l
 }
 
 // itemPath 返回条目的文件系统路径；应用快捷方式解析到目标路径。
-func (l *FishLauncher) itemPath(item launcher.ContentItem) string {
+func (l *Launcher) itemPath(item launcher.ContentItem) string {
 	if strings.HasPrefix(string(item.Id), "app:") {
 		if app, ok := l.Apps.App(item.Id); ok {
 			if path := shell.ResolvePath(app.Path); path != "" {
@@ -274,12 +274,12 @@ func (l *FishLauncher) itemPath(item launcher.ContentItem) string {
 // canRunAsAdmin 报告条目是否支持以管理员身份运行：应用搜索结果，以及
 // 主页固定应用中指向本地文件或 Applications 文件夹项的书签。网址和
 // 目录书签不支持。
-func (l *FishLauncher) canRunAsAdmin(item launcher.ContentItem) bool {
+func (l *Launcher) canRunAsAdmin(item launcher.ContentItem) bool {
 	return l.adminTarget(item) != ""
 }
 
 // adminTarget 返回条目以管理员身份运行的目标路径；不支持时返回空字符串。
-func (l *FishLauncher) adminTarget(item launcher.ContentItem) string {
+func (l *Launcher) adminTarget(item launcher.ContentItem) string {
 	id := string(item.Id)
 	if strings.HasPrefix(id, "app:") {
 		// 应用使用 Start 菜单入口，保留快捷方式参数。
@@ -315,7 +315,7 @@ func bookmarkAdminTarget(address string) string {
 	return address
 }
 
-func (l *FishLauncher) runAsAdmin(item launcher.ContentItem) {
+func (l *Launcher) runAsAdmin(item launcher.ContentItem) {
 	path := l.adminTarget(item)
 	if path == "" {
 		return
@@ -326,7 +326,7 @@ func (l *FishLauncher) runAsAdmin(item launcher.ContentItem) {
 	}
 }
 
-func (l *FishLauncher) copyItemPath(item launcher.ContentItem) {
+func (l *Launcher) copyItemPath(item launcher.ContentItem) {
 	path := l.itemPath(item)
 	if path == "" {
 		return
@@ -337,7 +337,7 @@ func (l *FishLauncher) copyItemPath(item launcher.ContentItem) {
 	}
 }
 
-func (l *FishLauncher) openItemLocation(item launcher.ContentItem) {
+func (l *Launcher) openItemLocation(item launcher.ContentItem) {
 	path := l.itemPath(item)
 	l.resetToRoot()
 	if path == "" || strings.HasPrefix(strings.ToLower(path), "shell:") {
@@ -352,7 +352,7 @@ func (l *FishLauncher) openItemLocation(item launcher.ContentItem) {
 	}
 }
 
-func (l *FishLauncher) deleteClipboardItem(item launcher.ContentItem) {
+func (l *Launcher) deleteClipboardItem(item launcher.ContentItem) {
 	id := strings.TrimPrefix(string(item.Id), "clipboard:")
 	if l.Clipboard.Delete(id) {
 		l.ClipboardEntries.Set(l.Clipboard.Entries())

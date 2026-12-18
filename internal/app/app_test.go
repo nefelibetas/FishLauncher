@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	"fishlauncher/internal/bookmarks"
-	"fishlauncher/internal/launcher"
+	"koi/internal/bookmarks"
+	"koi/internal/launcher"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -47,7 +47,7 @@ func TestWatchPageTransitions(t *testing.T) {
 	query := ui.NewSignal("")
 	page := ui.NewSignal(launcher.PageState{Kind: launcher.PageHome})
 	selected := ui.NewSignal(launcher.ItemId(""))
-	l := &FishLauncher{Query: query, PageState: page, Selected: selected}
+	l := &Launcher{Query: query, PageState: page, Selected: selected}
 	tt := ui.NewTester(func() {
 		l.watchPageTransitions()
 		ui.Box()
@@ -91,7 +91,7 @@ func TestWatchPageTransitions(t *testing.T) {
 func TestSelectMixedSectionRemembersSelections(t *testing.T) {
 	page := ui.NewSignal(launcher.PageState{Kind: launcher.PageHomeSearch, Section: launcher.SectionApps})
 	selected := ui.NewSignal(launcher.ItemId("app:one"))
-	l := &FishLauncher{PageState: page, Selected: selected}
+	l := &Launcher{PageState: page, Selected: selected}
 
 	l.selectMixedSection(launcher.SectionFiles)
 	if got := page.Peek(); got.Kind != launcher.PageHomeSearch || got.Section != launcher.SectionFiles {
@@ -130,7 +130,7 @@ func TestRefreshActionItemsUsesHomeOrder(t *testing.T) {
 	for i := range base {
 		order[i] = string(base[len(base)-1-i].Id)
 	}
-	l := &FishLauncher{
+	l := &Launcher{
 		Actions:   ui.NewSignalFunc([]launcher.ContentItem(nil), nil),
 		Bookmarks: bookmarks.Open(""),
 		settings:  storedSettings{HomeOrder: order},
@@ -154,7 +154,7 @@ func TestHomeOrderPersistence(t *testing.T) {
 		{Id: "action:b", Name: "B"},
 		{Id: "action:c", Name: "C"},
 	}
-	l := &FishLauncher{
+	l := &Launcher{
 		Actions: ui.NewSignalFunc(items, nil),
 		settings: storedSettings{
 			HomeOrder: []string{"action:a", "action:b", "action:c"},
@@ -183,7 +183,7 @@ func TestMoveBookmarkUsesGlobalHomeOrder(t *testing.T) {
 		{Id: launcher.ActionModeId(launcher.PageApps), Name: "Apps"},
 		{Id: "bookmark:b", Name: "B"},
 	}
-	l := &FishLauncher{
+	l := &Launcher{
 		Actions: ui.NewSignalFunc(items, nil),
 		settings: storedSettings{
 			HomeOrder: []string{"bookmark:a", string(launcher.ActionModeId(launcher.PageApps)), "bookmark:b"},

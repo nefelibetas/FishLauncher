@@ -1,8 +1,8 @@
 package pages
 
 import (
-	"fishlauncher/internal/design"
-	"fishlauncher/internal/launcher"
+	"koi/internal/design"
+	"koi/internal/launcher"
 
 	"github.com/egoist/mygo/ui"
 )

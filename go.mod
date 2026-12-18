@@ -1,4 +1,4 @@
-module fishlauncher
+module koi
 
 go 1.27.3
 

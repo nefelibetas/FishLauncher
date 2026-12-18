@@ -1,15 +1,15 @@
 package main
 
 import (
-	"fishlauncher/internal/app"
-	"fishlauncher/internal/shell"
+	"koi/internal/app"
+	"koi/internal/shell"
 	"log"
 	"os"
 
 	"github.com/egoist/mygo"
 )
 
-// main 启动 FishLauncher：单实例运行，就绪后创建面板并进入事件循环。
+// main 启动 Koi：单实例运行，就绪后创建面板并进入事件循环。
 func main() {
 	// 普通权限辅助模式：由管理员启动器拉起，只执行一次 shell 动词后退出，
 	// 不参与提权、单实例锁和界面初始化。
@@ -27,7 +27,7 @@ func main() {
 		return
 	}
 	launcher := app.NewLauncher()
-	mygo.App.SetName("FishLauncher")
+	mygo.App.SetName("Koi")
 	// 附属应用：不在 Dock/任务栏占位置，面板关闭也不结束应用。
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 	mygo.App.OnWindowAllClosed(func() {})

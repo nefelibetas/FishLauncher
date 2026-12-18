@@ -1,4 +1,4 @@
-// Package design 是 FishLauncher 的设计系统。
+// Package design 是 Koi 的设计系统。
 //
 // 界面代码从这里取文本样式、颜色、间距、尺寸、圆角和动效，不再直接写裸
 // 数字或 style.Palette。颜色是 MyGo 主题调色板的别名，自动跟随明暗主题；

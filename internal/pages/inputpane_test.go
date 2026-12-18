@@ -3,7 +3,7 @@ package pages
 import (
 	"testing"
 
-	"fishlauncher/internal/launcher"
+	"koi/internal/launcher"
 
 	"github.com/egoist/mygo/ui"
 )

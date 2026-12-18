@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"fishlauncher/internal/design"
-	"fishlauncher/internal/launcher"
-	"fishlauncher/internal/search"
+	"koi/internal/design"
+	"koi/internal/launcher"
+	"koi/internal/search"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"

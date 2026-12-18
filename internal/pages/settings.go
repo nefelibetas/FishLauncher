@@ -5,11 +5,11 @@ import (
 	"slices"
 	"strings"
 
-	"fishlauncher/internal/design"
-	"fishlauncher/internal/files"
-	"fishlauncher/internal/icons"
-	"fishlauncher/internal/launcher"
-	"fishlauncher/locales"
+	"koi/internal/design"
+	"koi/internal/files"
+	"koi/internal/icons"
+	"koi/internal/launcher"
+	"koi/locales"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"

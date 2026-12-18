@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"fishlauncher/internal/shell"
+	"koi/internal/shell"
 )
 
 // openSystemAction 打开 Windows 的系统页面或工具。系统动作只在 Windows

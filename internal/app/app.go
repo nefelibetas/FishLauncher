@@ -8,17 +8,17 @@ import (
 	"sync"
 	"time"
 
-	"fishlauncher/internal/apps"
-	"fishlauncher/internal/bookmarks"
-	"fishlauncher/internal/clipboard"
-	"fishlauncher/internal/components"
-	"fishlauncher/internal/design"
-	"fishlauncher/internal/files"
-	"fishlauncher/internal/icons"
-	"fishlauncher/internal/launcher"
-	"fishlauncher/internal/pages"
-	"fishlauncher/internal/shell"
-	"fishlauncher/locales"
+	"koi/internal/apps"
+	"koi/internal/bookmarks"
+	"koi/internal/clipboard"
+	"koi/internal/components"
+	"koi/internal/design"
+	"koi/internal/files"
+	"koi/internal/icons"
+	"koi/internal/launcher"
+	"koi/internal/pages"
+	"koi/internal/shell"
+	"koi/locales"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
@@ -35,8 +35,8 @@ const (
 	trayClickGrace               = 300 * time.Millisecond
 )
 
-// FishLauncher 持有启动器的窗口、托盘、共享信号和两个页面。
-type FishLauncher struct {
+// Launcher 持有启动器的窗口、托盘、共享信号和两个页面。
+type Launcher struct {
 	inputPane       *pages.InputPane
 	contentPane     *pages.ContentPane
 	utilityPane     *pages.UtilityPane
@@ -124,7 +124,7 @@ type FishLauncher struct {
 
 // NewLauncher 创建共享信号和页面。信号在 app 里创建，页面只持有它们的
 // 指针，这样键盘导航、搜索结果和语言切换读写的是同一份状态。
-func NewLauncher() *FishLauncher {
+func NewLauncher() *Launcher {
 	query := ui.NewSignal("")
 	pageState := ui.NewSignal(launcher.PageState{Kind: launcher.PageHome})
 	actions := ui.NewSignalFunc([]launcher.ContentItem(nil), nil)
@@ -182,7 +182,7 @@ func NewLauncher() *FishLauncher {
 	fileHasMore := ui.NewSignal(false)
 	clipboardHistory := clipboard.NewHistory()
 	clipboardEntries := ui.NewSignalFunc([]clipboard.Entry(nil), clipboardEntriesEqual)
-	launcher := &FishLauncher{
+	launcher := &Launcher{
 		Query:             query,
 		PageState:         pageState,
 		HomeLayout:        homeLayout,
@@ -289,7 +289,7 @@ func NewLauncher() *FishLauncher {
 }
 
 // View 是窗口的根布局：搜索栏、分隔线、内容区。
-func (l *FishLauncher) View() {
+func (l *Launcher) View() {
 	l.watchPageTransitions()
 	l.watchResults()
 	// 网页模式里切换搜索引擎时同步保存为默认引擎，下次启动沿用；在设置
@@ -332,7 +332,7 @@ func buildActionItems() []launcher.ContentItem {
 // watchPageTransitions 维护主页与主页混合搜索之间的状态转换：主页根页面
 // 出现非空查询进入混合搜索；混合搜索清空查询回到主页根页面。显式模式
 // 不受输入框查询影响。
-func (l *FishLauncher) watchPageTransitions() {
+func (l *Launcher) watchPageTransitions() {
 	type state struct {
 		query string
 		kind  launcher.PageKind
@@ -368,7 +368,7 @@ func (l *FishLauncher) watchPageTransitions() {
 // watchResults 按页面状态生成结果：主页混合搜索同时计算应用和文件两类
 // 结果；应用模式 Query 为空时返回全部应用；文件模式按查询搜索并分页；
 // 剪贴板模式按查询过滤内存历史；网页模式按 Enter 直接打开浏览器。
-func (l *FishLauncher) watchResults() {
+func (l *Launcher) watchResults() {
 	type state struct {
 		query          string
 		kind           launcher.PageKind
@@ -436,7 +436,7 @@ func (l *FishLauncher) watchResults() {
 // selectMixedSection 切换主页混合搜索的当前类别，并记住两个类别各自的
 // 选中项。切换后把 Selected 恢复为新类别上次的选中项（不存在时由内容区
 // 的选中项校验落到第一项）。
-func (l *FishLauncher) selectMixedSection(section launcher.SearchSection) {
+func (l *Launcher) selectMixedSection(section launcher.SearchSection) {
 	page := l.PageState.Peek()
 	if page.Kind != launcher.PageHomeSearch || page.Section == section {
 		return
@@ -459,7 +459,7 @@ func (l *FishLauncher) selectMixedSection(section launcher.SearchSection) {
 }
 
 // reorderHomeActions 把主页项拖放后的新顺序发布给内容区并持久化。
-func (l *FishLauncher) reorderHomeActions(rows []int, to int) {
+func (l *Launcher) reorderHomeActions(rows []int, to int) {
 	items := l.Actions.Peek()
 	if len(items) == 0 {
 		return
@@ -470,7 +470,7 @@ func (l *FishLauncher) reorderHomeActions(rows []int, to int) {
 }
 
 // saveHomeOrder 把主页项的 ItemId 顺序写入 settings.json 的 homeOrder。
-func (l *FishLauncher) saveHomeOrder(items []launcher.ContentItem) {
+func (l *Launcher) saveHomeOrder(items []launcher.ContentItem) {
 	order := make([]string, len(items))
 	for i, item := range items {
 		order[i] = string(item.Id)
@@ -492,7 +492,7 @@ func (l *FishLauncher) saveHomeOrder(items []launcher.ContentItem) {
 }
 
 // setHomeLayout 切换主页根页面的显示形式并保存到 settings.json。
-func (l *FishLauncher) setHomeLayout(layout launcher.HomeLayout) {
+func (l *Launcher) setHomeLayout(layout launcher.HomeLayout) {
 	normalized := launcher.NormalizeHomeLayout(layout)
 	if l.HomeLayout.Peek() != normalized {
 		l.HomeLayout.Set(normalized)
@@ -510,7 +510,7 @@ type clipboardCapture struct {
 }
 
 // captureClipboard 在主线程读取当前系统剪贴板，并把快照交给后台转换。
-func (launcher *FishLauncher) captureClipboard() {
+func (launcher *Launcher) captureClipboard() {
 	data, err := clipboard.ReadCurrent()
 	if err != nil {
 		log.Print("read clipboard: ", err)
@@ -523,7 +523,7 @@ func (launcher *FishLauncher) captureClipboard() {
 }
 
 // processClipboardCaptures 串行转换剪贴板快照，保持变化发生的先后顺序。
-func (launcher *FishLauncher) processClipboardCaptures() {
+func (launcher *Launcher) processClipboardCaptures() {
 	for capture := range launcher.clipboardQueue {
 		entry, ok := clipboard.FromData(capture.data, capture.at)
 		if !ok {
@@ -537,7 +537,7 @@ func (launcher *FishLauncher) processClipboardCaptures() {
 
 // acceptClipboardEntry 在主线程把条目追加到历史并更新界面信号。复制历史
 // 条目产生的自写通知与目标内容相同，跳过它避免历史重复。
-func (launcher *FishLauncher) acceptClipboardEntry(entry clipboard.Entry) {
+func (launcher *Launcher) acceptClipboardEntry(entry clipboard.Entry) {
 	if launcher.lastClipboardWrite != nil && clipboard.SameEntry(*launcher.lastClipboardWrite, entry) {
 		launcher.lastClipboardWrite = nil
 		return
@@ -658,7 +658,7 @@ func panelSize(d mygo.Display) (int, int) {
 }
 
 // Show 把面板放到鼠标所在显示器并居中显示，同时把焦点交还搜索框。
-func (launcher *FishLauncher) Show() {
+func (launcher *Launcher) Show() {
 	// 多显示器下跟随鼠标，而不是固定主屏。
 	display := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
 	w, h := panelSize(display)
@@ -677,12 +677,12 @@ func (launcher *FishLauncher) Show() {
 
 // hide 隐藏面板并保留当前查询、页面状态与选中项；重新打开时继续上一次
 // 的搜索。需要清空或退出时由 Escape 的处理决定。
-func (launcher *FishLauncher) hide() {
+func (launcher *Launcher) hide() {
 	launcher.Panel.Hide()
 }
 
 // clearQuery 清空搜索框的信号和编辑器文本，用于执行条目或网页搜索后重置。
-func (launcher *FishLauncher) clearQuery() {
+func (launcher *Launcher) clearQuery() {
 	if launcher.inputPane != nil {
 		launcher.inputPane.Clear()
 	}
@@ -693,7 +693,7 @@ func (launcher *FishLauncher) clearQuery() {
 // 面板隐藏期间不会绘制新帧，清空输入和退回主页的变化如果带过渡，
 // 会留到下次唤起才播放。这里先禁用动画，让这些变化直接落到根状态，
 // 下次打开就是干净的空查询页面。
-func (l *FishLauncher) resetToRoot() {
+func (l *Launcher) resetToRoot() {
 	l.clearToRoot()
 	if l.Panel != nil {
 		repaintWindow(l.Panel.NativeHandle())
@@ -706,7 +706,7 @@ func (l *FishLauncher) resetToRoot() {
 
 // returnToRoot 清空查询并回到主页根页面，但保持面板打开；用于固定在主页
 // 等不应关闭启动器的操作。
-func (l *FishLauncher) returnToRoot() {
+func (l *Launcher) returnToRoot() {
 	l.clearToRoot()
 	if l.inputPane != nil {
 		l.inputPane.Focus()
@@ -714,7 +714,7 @@ func (l *FishLauncher) returnToRoot() {
 }
 
 // clearToRoot 禁用动画后清空查询、切回主页根页面，并立即应用这一帧。
-func (l *FishLauncher) clearToRoot() {
+func (l *Launcher) clearToRoot() {
 	context := ui.Current()
 	context.DisableAnimations()
 	l.clearQuery()
@@ -724,7 +724,7 @@ func (l *FishLauncher) clearToRoot() {
 }
 
 // Toggle 切换面板的显示状态，供全局快捷键和托盘使用。
-func (launcher *FishLauncher) Toggle() {
+func (launcher *Launcher) Toggle() {
 	if launcher.Panel.IsVisible() {
 		launcher.hide()
 	} else {
@@ -733,19 +733,19 @@ func (launcher *FishLauncher) Toggle() {
 }
 
 // hideOnBlur 在面板失去焦点时隐藏它，并记下时间供托盘点击判断。
-func (launcher *FishLauncher) hideOnBlur() {
+func (launcher *Launcher) hideOnBlur() {
 	launcher.blurredAt = time.Now()
 	launcher.hide()
 }
 
 // Ready 在应用就绪后创建窗口、注册快捷键与托盘，填充动作项，并启动应用
 // 列表的加载和刷新。
-func (launcher *FishLauncher) Ready() {
+func (launcher *Launcher) Ready() {
 	w, h := panelSize(mygo.Screen.PrimaryDisplay())
 	// 隐藏创建：首次显示由 Show 负责定位和聚焦。无边框、透明加亚克力，
 	// 是一个悬浮的启动面板而不是普通窗口。
 	launcher.Panel = mygo.NewWindow(mygo.WindowOptions{
-		Title:             "FishLauncher",
+		Title:             "Koi",
 		Panel:             true,
 		Hidden:            true,
 		Frameless:         true,
@@ -793,7 +793,7 @@ func (launcher *FishLauncher) Ready() {
 // activateSelectedAsAdmin 处理 Ctrl+Enter：对当前选中的应用搜索结果、
 // 主页固定应用和指向本地文件的添加书签以管理员身份运行；网址、目录、
 // 其他条目或添加表单打开时忽略。
-func (l *FishLauncher) activateSelectedAsAdmin() {
+func (l *Launcher) activateSelectedAsAdmin() {
 	if l.AddingEngine.Peek() || l.AddingBookmark.Peek() {
 		return
 	}
@@ -806,7 +806,7 @@ func (l *FishLauncher) activateSelectedAsAdmin() {
 
 // activateSelected 处理输入框的 Enter：网页页面直接用默认浏览器搜索，
 // 其余页面激活列表中的选中项。
-func (l *FishLauncher) activateSelected() {
+func (l *Launcher) activateSelected() {
 	if l.PageState.Peek().Kind == launcher.PageWeb {
 		query := strings.TrimSpace(l.Query.Peek())
 		if query == "" {
@@ -826,7 +826,7 @@ func (l *FishLauncher) activateSelected() {
 // activateItem 启动选中的应用，或执行动作项对应的系统动作。
 // loadMoreFiles 把文件搜索上限增加一页；watchResults 会按新上限重建结果。
 // 只有显式文件页面或主页混合搜索当前查看文件结果时允许加载。
-func (l *FishLauncher) loadMoreFiles() {
+func (l *Launcher) loadMoreFiles() {
 	page := l.PageState.Peek()
 	if (page.Kind != launcher.PageFiles &&
 		!(page.Kind == launcher.PageHomeSearch && page.Section == launcher.SectionFiles)) ||
@@ -836,7 +836,7 @@ func (l *FishLauncher) loadMoreFiles() {
 	l.fileLimit.Set(l.fileLimit.Peek() + files.PageSize)
 }
 
-func (l *FishLauncher) activateItem(item launcher.ContentItem) {
+func (l *Launcher) activateItem(item launcher.ContentItem) {
 	// 点击行会让列表拿到焦点；处理完把焦点还给搜索框，继续输入。
 	defer func() {
 		if l.inputPane != nil {

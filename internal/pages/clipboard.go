@@ -7,11 +7,11 @@ import (
 	"sync/atomic"
 	"unicode/utf8"
 
-	"fishlauncher/internal/clipboard"
-	"fishlauncher/internal/design"
-	"fishlauncher/internal/icons"
-	"fishlauncher/internal/launcher"
-	"fishlauncher/locales"
+	"koi/internal/clipboard"
+	"koi/internal/design"
+	"koi/internal/icons"
+	"koi/internal/launcher"
+	"koi/locales"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"

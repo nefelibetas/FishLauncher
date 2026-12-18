@@ -1,7 +1,7 @@
 package launcher
 
 import (
-	"fishlauncher/internal/icons"
+	"koi/internal/icons"
 
 	"github.com/egoist/mygo/ui"
 )

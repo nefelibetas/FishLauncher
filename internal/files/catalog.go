@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"fishlauncher/internal/modules/ntfs"
+	"koi/internal/modules/ntfs"
 
 	"github.com/egoist/mygo/ui"
 )

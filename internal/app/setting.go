@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"fishlauncher/internal/files"
-	"fishlauncher/internal/launcher"
+	"koi/internal/files"
+	"koi/internal/launcher"
 )
 
 // storedSettings 是 settings.json 的全部用户配置。
@@ -34,7 +34,7 @@ func settingsFile() string {
 	if err != nil {
 		dir = os.TempDir()
 	}
-	return filepath.Join(dir, "FishLauncher", "settings.json")
+	return filepath.Join(dir, "Koi", "settings.json")
 }
 
 // loadSettings 读取用户设置；文件不存在或损坏时返回零值，忽略路径保持 nil

@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	faviconUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) FishLauncher"
+	faviconUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Koi"
 	maxIconBytes     = 1 << 20
 	maxPageBytes     = 512 << 10
 )

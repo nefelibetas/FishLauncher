@@ -30,7 +30,7 @@ func defaultDatabasePath() string {
 	if err != nil {
 		dir = os.TempDir()
 	}
-	return filepath.Join(dir, "FishLauncher", "files.db")
+	return filepath.Join(dir, "Koi", "files.db")
 }
 
 // volumeSnapshot 是保存数据库时对卷状态的只读快照。

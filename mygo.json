@@ -1,6 +1,6 @@
 {
-  "name": "FishLauncher",
-  "identifier": "xyz.bridgefish.fishlauncher",
+  "name": "Koi",
+  "identifier": "xyz.bridgefish.koi",
   "version": "1.0.0",
   "out": "build",
   "i18n": { "dir": "locales", "source": "zh-Hans" },

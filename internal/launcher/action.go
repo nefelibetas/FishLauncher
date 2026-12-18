@@ -3,8 +3,8 @@ package launcher
 import (
 	"runtime"
 
-	"fishlauncher/internal/icons"
-	"fishlauncher/locales"
+	"koi/internal/icons"
+	"koi/locales"
 )
 
 // ActionItems 返回主页根页面展示的动作项：全部显式搜索模式、添加书签，
