@@ -18,9 +18,19 @@ type IgnoreRule struct {
 	Enabled bool   `json:"enabled"`
 }
 
+// ntfsSystemIgnorePaths 是 NTFS 元数据与 Windows 更新残留目录，作为可选
+// 忽略项内置在设置页中，默认不启用，由用户自行勾选。
+var ntfsSystemIgnorePaths = []string{
+	"$Extend",
+	"$Recycle.Bin",
+	"$WinREAgent",
+	"$Windows.~BT",
+	"$Windows.~WS",
+}
+
 // defaultIgnorePaths 是内置的可选忽略目录清单，顺序固定，设置页按此顺序
 // 展示；默认全部不启用。
-var defaultIgnorePaths = []string{
+var defaultIgnorePaths = append([]string{
 	"Windows",
 	"Program Files",
 	"Program Files (x86)",
@@ -39,7 +49,11 @@ var defaultIgnorePaths = []string{
 	"node_modules",
 	"target",
 	"OneDriveTemp",
-}
+}, ntfsSystemIgnorePaths...)
+
+// IgnoreRulesVersion 是内置忽略规则清单的版本；新增内置项时递增，旧设置
+// 加载时把缺少的新增项并入一次。
+const IgnoreRulesVersion = 1
 
 // DefaultIgnoreRules 返回内置的可选忽略目录清单，每项默认未启用。
 func DefaultIgnoreRules() []IgnoreRule {
@@ -50,9 +64,31 @@ func DefaultIgnoreRules() []IgnoreRule {
 	return rules
 }
 
+// MergeDefaultIgnoreRules 把旧版本设置里缺少的新增内置忽略项并入规则列表；
+// 已有同名项（含用户手动添加的）和旧版本已有的条目保持不变。
+func MergeDefaultIgnoreRules(rules []IgnoreRule, version int) []IgnoreRule {
+	if version >= IgnoreRulesVersion {
+		return rules
+	}
+	seen := make(map[string]struct{}, len(rules))
+	for _, rule := range rules {
+		key := strings.ToLower(strings.TrimSpace(rule.Path))
+		if key != "" {
+			seen[key] = struct{}{}
+		}
+	}
+	merged := append([]IgnoreRule(nil), rules...)
+	for _, path := range ntfsSystemIgnorePaths {
+		if _, exists := seen[strings.ToLower(path)]; exists {
+			continue
+		}
+		merged = append(merged, IgnoreRule{Path: path})
+	}
+	return merged
+}
+
 // FilterOptions 是实际生效的可选目录忽略规则集合。IgnorePaths 是启用的
 // 目录名（忽略大小写，任意层级匹配）；零值表示不启用任何可选规则。
-// NTFS 元数据与 Windows 更新残留目录始终排除，不受这里影响。
 type FilterOptions struct {
 	IgnorePaths []string
 }
@@ -111,22 +147,8 @@ func (options FilterOptions) signature() uint64 {
 	return h.Sum64()
 }
 
-// alwaysExcludedDirNames 是 NTFS 元数据与 Windows 更新残留目录（忽略大小写），
-// 无论用户选项如何都不进入索引。
-var alwaysExcludedDirNames = map[string]struct{}{
-	"$extend":      {},
-	"$recycle.bin": {},
-	"$winreagent":  {},
-	"$windows.~bt": {},
-	"$windows.~ws": {},
-}
-
 // excludedDirName 报告目录名按当前选项是否应被排除（忽略大小写）。
 func (options FilterOptions) excludedDirName(name string) bool {
-	lower := strings.ToLower(name)
-	if _, skip := alwaysExcludedDirNames[lower]; skip {
-		return true
-	}
 	for _, path := range options.IgnorePaths {
 		if strings.EqualFold(strings.TrimSpace(path), name) {
 			return true
@@ -174,10 +196,6 @@ func FilterExcluded(raw []RawEntry, options FilterOptions) []RawEntry {
 	filtered := make([]RawEntry, 0, len(raw))
 	for i := range raw {
 		entry := raw[i]
-		// 根目录下的 $MFT、$LogFile 等是 NTFS 元数据，不是用户文件。
-		if entry.Parent == RootRecord && strings.HasPrefix(entry.Name, "$") {
-			continue
-		}
 		if entry.Flags&FlagDirectory != 0 {
 			if excludedDir(entry.Record) {
 				continue

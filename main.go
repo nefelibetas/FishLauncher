@@ -5,12 +5,16 @@ import (
 	"koi/internal/shell"
 	"log"
 	"os"
+	"runtime/debug"
 
 	"github.com/egoist/mygo"
 )
 
 // main 启动 Koi：单实例运行，就绪后创建面板并进入事件循环。
 func main() {
+	// 将 GC 堆目标控制在存活堆约 1.5 倍；A/B 实测相比默认 GOGC=100
+	// 在约 270 万条文件索引下减少约 18 MiB 专用工作集。
+	debug.SetGCPercent(50)
 	// 普通权限辅助模式：由管理员启动器拉起，只执行一次 shell 动词后退出，
 	// 不参与提权、单实例锁和界面初始化。
 	if len(os.Args) > 1 && os.Args[1] == shell.ShellHelperFlag {

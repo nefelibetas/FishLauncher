@@ -28,6 +28,9 @@ const (
 	iconGap = 50 * time.Millisecond
 	// pendingIcons 限制等待绘制的图标数量；快速滚动时只保留最近的一批。
 	pendingIcons = 48
+	// maxIconCache 限制按路径缓存的图标信号数量；文件搜索结果可能涉及
+	// 大量路径，超出后淘汰最久未使用的已完成图标。
+	maxIconCache = 256
 )
 
 // iconSlots 限制同时绘制图标的数量。FileIcon 内部仍要回主线程，
@@ -54,6 +57,7 @@ type Catalog struct {
 	index     *search.Index[launcher.ItemId]
 	appsByID  map[launcher.ItemId]mygo.InstalledApp
 	icons     map[string]*ui.Signal[ui.ImageSource]
+	iconOrder []string
 	pending   map[string]*ui.Signal[ui.ImageSource]
 	iconTimer *time.Timer
 	loading   map[string]bool
@@ -230,9 +234,13 @@ func (c *Catalog) Icon(path string) *ui.Signal[ui.ImageSource] {
 		return nil
 	}
 	sig, ok := c.icons[path]
-	if !ok {
+	if ok {
+		c.touchIcon(path)
+	} else {
+		c.evictIcons()
 		sig = ui.NewSignal[ui.ImageSource](nil)
 		c.icons[path] = sig
+		c.iconOrder = append(c.iconOrder, path)
 	}
 	if c.done[path] || c.loading[path] {
 		return sig
@@ -251,6 +259,41 @@ func (c *Catalog) Icon(path string) *ui.Signal[ui.ImageSource] {
 	}
 	c.iconTimer = time.AfterFunc(iconDelay, func() { c.post(c.flushIcons) })
 	return sig
+}
+
+// touchIcon 把最近使用的路径移到 LRU 末尾。
+func (c *Catalog) touchIcon(path string) {
+	for i, item := range c.iconOrder {
+		if item != path {
+			continue
+		}
+		copy(c.iconOrder[i:], c.iconOrder[i+1:])
+		c.iconOrder[len(c.iconOrder)-1] = path
+		return
+	}
+}
+
+// evictIcons 在添加新路径前淘汰最久未使用的已完成图标；正在等待或绘制
+// 的图标跳过，等完成后可在后续调用中淘汰。
+func (c *Catalog) evictIcons() {
+	for len(c.icons) >= maxIconCache {
+		oldest := -1
+		for i, path := range c.iconOrder {
+			if c.loading[path] || c.pending[path] != nil {
+				continue
+			}
+			oldest = i
+			break
+		}
+		if oldest < 0 {
+			return
+		}
+		path := c.iconOrder[oldest]
+		copy(c.iconOrder[oldest:], c.iconOrder[oldest+1:])
+		c.iconOrder = c.iconOrder[:len(c.iconOrder)-1]
+		delete(c.icons, path)
+		delete(c.done, path)
+	}
 }
 
 // prunePending 丢掉不在当前结果里的待画图标。
@@ -273,6 +316,11 @@ func (c *Catalog) prunePending(items []launcher.ContentItem) {
 		c.iconTimer.Stop()
 		c.iconTimer = nil
 	}
+}
+
+// ClearPendingIcons 取消尚未开始的图标加载；已加载的缓存不受影响。
+func (c *Catalog) ClearPendingIcons() {
+	c.clearPendingIcons()
 }
 
 // clearPendingIcons 取消上一批等待绘制的图标。

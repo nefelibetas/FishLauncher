@@ -141,3 +141,67 @@ func TestHistoryOrderFilterAndSameEntry(t *testing.T) {
 		t.Fatal("Find failed")
 	}
 }
+
+func TestHistoryLimits(t *testing.T) {
+	textData := func(s string) transfer.Data {
+		return transfer.New(transfer.NewItem(transfer.Bytes(transfer.Text, []byte(s))))
+	}
+	history := newHistory(2, 10)
+	first, ok := history.Add(textData("aaaa"), time.Unix(1, 0))
+	if !ok {
+		t.Fatal("first not added")
+	}
+	second, ok := history.Add(textData("bbbb"), time.Unix(2, 0))
+	if !ok {
+		t.Fatal("second not added")
+	}
+	third, ok := history.Add(textData("cccc"), time.Unix(3, 0))
+	if !ok {
+		t.Fatal("third not added")
+	}
+	entries := history.Entries()
+	if len(entries) != 2 || entries[0].ID != third.ID || entries[1].ID != second.ID {
+		t.Fatalf("byte-capped entries = %+v", entries)
+	}
+	if _, ok := history.Find(first.ID); ok {
+		t.Fatal("oldest entry survived byte cap")
+	}
+	if _, ok := history.Add(textData("0123456789A"), time.Unix(4, 0)); ok {
+		t.Fatal("oversized entry was stored")
+	}
+	if !history.Delete(third.ID) {
+		t.Fatal("delete failed")
+	}
+	fourth, ok := history.Add(textData("dddd"), time.Unix(5, 0))
+	if !ok {
+		t.Fatal("fourth not added")
+	}
+	fifth, ok := history.Add(textData("eeee"), time.Unix(6, 0))
+	if !ok {
+		t.Fatal("fifth not added")
+	}
+	entries = history.Entries()
+	if len(entries) != 2 || entries[0].ID != fifth.ID || entries[1].ID != fourth.ID {
+		t.Fatalf("entries after delete and byte cap = %+v", entries)
+	}
+	if _, ok := history.Find(second.ID); ok {
+		t.Fatal("oldest entry survived after delete")
+	}
+
+	countHistory := newHistory(2, 1024)
+	if _, ok := countHistory.Add(textData("one"), time.Unix(1, 0)); !ok {
+		t.Fatal("one not added")
+	}
+	oldest, ok := countHistory.Add(textData("two"), time.Unix(2, 0))
+	if !ok {
+		t.Fatal("two not added")
+	}
+	newest, ok := countHistory.Add(textData("three"), time.Unix(3, 0))
+	if !ok {
+		t.Fatal("three not added")
+	}
+	entries = countHistory.Entries()
+	if len(entries) != 2 || entries[0].ID != newest.ID || entries[1].ID != oldest.ID {
+		t.Fatalf("count-capped entries = %+v", entries)
+	}
+}

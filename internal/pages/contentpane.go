@@ -244,6 +244,8 @@ func (contentPane *ContentPane) View() ui.Element {
 
 // emptyStateView 建立居中的空态：图标在上，提示文本在下。
 func (contentPane *ContentPane) emptyStateView() {
+	contentPane.list = nil
+	contentPane.grid = nil
 	ui.Column().Style(design.EmptyState).Children(func() {
 		// 空态保持挂载时，加载中、无结果与网页提示之间要跟着信号切换。
 		ui.Dynamic(func() {

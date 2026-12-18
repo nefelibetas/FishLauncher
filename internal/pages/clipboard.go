@@ -37,6 +37,7 @@ func newClipboardPreview(entries *ui.Signal[[]clipboard.Entry], selected *ui.Sig
 
 // clipboardView 建立剪贴板模式的内容区：左侧历史列表，右侧选中项预览。
 func (contentPane *ContentPane) clipboardView() {
+	contentPane.grid = nil
 	ui.Show(func() bool { return len(contentPane.visibleItems()) == 0 }, func() {
 		contentPane.emptyStateView()
 	}, func() {

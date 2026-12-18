@@ -212,3 +212,39 @@ func TestDatabaseFallbackOnCorruptionAndJournalReset(t *testing.T) {
 		t.Fatalf("filter mismatch scanCalls = %d, want 1", scanCalls)
 	}
 }
+
+func TestDatabaseRoundTripHardLinks(t *testing.T) {
+	databasePath := filepath.Join(t.TempDir(), "files.db")
+	state := &volumeState{
+		id:   "C:",
+		root: `C:\`,
+		base: Build(FilterExcluded([]RawEntry{
+			{Name: "Users", Parent: RootRecord, Record: 10, Flags: FlagDirectory},
+			{Name: "Alice", Parent: 10, Record: 20, Flags: FlagDirectory},
+			{Name: "a.txt", Parent: 20, Record: 30, Size: 1, MTime: 10},
+			{Name: "b.txt", Parent: 20, Record: 30, Size: 1, MTime: 10},
+		}, FilterOptions{})),
+		journalActive: true,
+		journalID:     1,
+		checkpoint:    1,
+	}
+	state.applyChanges([]ntfs.Change{{
+		USN: 2, Reason: ntfs.ReasonDataExtend, Record: 30, Parent: 20,
+		Name: "a.txt", Size: 9, MTime: 20,
+	}})
+	if err := writeDatabase(databasePath, FilterOptions{}, snapshotVolumes([]*volumeState{state})); err != nil {
+		t.Fatalf("writeDatabase: %v", err)
+	}
+	volumes, err := readDatabase(databasePath, FilterOptions{})
+	if err != nil {
+		t.Fatalf("readDatabase: %v", err)
+	}
+	catalog := NewCatalog(nil)
+	catalog.volumes = volumes
+	for _, query := range []string{"a.txt", "b.txt"} {
+		got := catalog.Search(query)
+		if len(got) != 1 || got[0].Size != 9 || got[0].MTime.Unix() != 20 {
+			t.Fatalf("search %q = %+v", query, got)
+		}
+	}
+}

@@ -44,10 +44,11 @@ type scanner interface {
 
 // volumeState 是单个卷的基础索引和 USN 增量覆盖层。
 type volumeState struct {
-	id    string
-	root  string
-	base  *Index
-	delta map[uint32]RawEntry
+	id   string
+	root string
+	base *Index
+	// delta 保存 USN 增量后的当前链接；同一记录号可对应多个硬链接条目。
+	delta map[uint32][]RawEntry
 
 	// deleted 标记基础索引中已被修改/删除的记录对应的引用。
 	deleted    map[Ref]struct{}
@@ -98,7 +99,7 @@ type Catalog struct {
 }
 
 // NewCatalog 创建文件目录。post 必须把函数投递回主线程。options 是可选
-// 的目录排除规则，省略时只排除始终排除的 NTFS / 更新残留目录。
+// 的目录排除规则，省略时不启用可选排除规则。
 func NewCatalog(post func(func()), options ...FilterOptions) *Catalog {
 	if post == nil {
 		post = func(fn func()) { fn() }
@@ -197,7 +198,7 @@ func (catalog *Catalog) load(force bool) {
 			// 收尾放在后台：重建结果落盘、等待 Go 运行时把全量扫描和旧索引
 			// 占用的堆内存归还给系统之后再清除 Loading。这样指示器结束时
 			// 内存已经基本回落，不会出现“占用很高但没有正在索引”的状态。
-			catalog.finishLoad(force && err == nil, options)
+			catalog.finishLoad(dirty && err == nil, options)
 		})
 	}()
 }
@@ -559,7 +560,7 @@ func (catalog *Catalog) pollChanges() {
 			catalog.dirty = true
 			catalog.generation++
 		}
-		needsReload := len(volume.delta) > maxDeltaChanges
+		needsReload := volume.deltaEntryCount() > maxDeltaChanges
 		catalog.mu.Unlock()
 		if needsReload {
 			log.Printf("file index delta too large on %s; rebuilding", snap.id)
@@ -712,9 +713,10 @@ func (volume *volumeState) pathOf(name string, parent uint32) (string, bool) {
 }
 
 // lookupRecord 返回记录号当前的名字和父记录；delta 优先于基础索引。
+// 它只用于父目录链，目录不会拥有多个硬链接名称。
 func (volume *volumeState) lookupRecord(record uint32) (RawEntry, bool) {
-	if raw, ok := volume.delta[record]; ok {
-		return raw, true
+	if entries := volume.delta[record]; len(entries) > 0 {
+		return entries[0], true
 	}
 	ref, ok := volume.base.SlotForRecord(record)
 	if !ok {
@@ -751,7 +753,7 @@ func (volume *volumeState) applyChanges(changes []ntfs.Change) bool {
 	for _, change := range changes {
 		switch {
 		case change.Reason&(ntfs.ReasonFileDelete|ntfs.ReasonRenameOldName) != 0:
-			changed = volume.removeRecord(change.Record) || changed
+			changed = volume.removeLink(change.Record, change.Parent, change.Name) || changed
 		case change.Reason&ntfs.ReasonClose != 0 && change.Reason&^ntfs.ReasonClose == 0:
 			continue
 		default:
@@ -767,7 +769,7 @@ func (volume *volumeState) applyChanges(changes []ntfs.Change) bool {
 				continue
 			}
 			if volume.isExcluded(raw) {
-				changed = volume.removeRecord(raw.Record) || changed
+				changed = volume.removeLink(raw.Record, raw.Parent, raw.Name) || changed
 				continue
 			}
 			changed = volume.putRecord(raw) || changed
@@ -780,9 +782,6 @@ func (volume *volumeState) applyChanges(changes []ntfs.Change) bool {
 }
 
 func (volume *volumeState) isExcluded(raw RawEntry) bool {
-	if raw.Parent == RootRecord && strings.HasPrefix(raw.Name, "$") {
-		return true
-	}
 	if raw.Flags&FlagDirectory != 0 && volume.filter.excludedDirName(raw.Name) {
 		return true
 	}
@@ -801,46 +800,127 @@ func (volume *volumeState) isExcluded(raw RawEntry) bool {
 }
 
 func (volume *volumeState) putRecord(raw RawEntry) bool {
-	delete(volume.delta, raw.Record)
-	if ref, ok := volume.base.SlotForRecord(raw.Record); ok {
+	type linkKey struct {
+		parent uint32
+		name   string
+	}
+	links := make(map[linkKey]RawEntry)
+	// 基础索引中的同一记录号可能有多个硬链接，全部迁移到 delta 并更新
+	// 元数据，避免只保留当前事件对应的那个名称。
+	for _, ref := range volume.base.SlotsForRecord(raw.Record) {
+		if _, deleted := volume.deleted[ref]; deleted {
+			continue
+		}
+		link, ok := volume.baseLink(ref, raw.Record)
+		if !ok {
+			continue
+		}
+		link.Size = raw.Size
+		link.MTime = raw.MTime
+		links[linkKey{parent: link.Parent, name: link.Name}] = link
 		if volume.deleted == nil {
 			volume.deleted = make(map[Ref]struct{})
 		}
 		volume.deleted[ref] = struct{}{}
 	}
-	if volume.delta == nil {
-		volume.delta = make(map[uint32]RawEntry)
+	for _, link := range volume.delta[raw.Record] {
+		link.Size = raw.Size
+		link.MTime = raw.MTime
+		links[linkKey{parent: link.Parent, name: link.Name}] = link
 	}
-	volume.delta[raw.Record] = raw
+	links[linkKey{parent: raw.Parent, name: raw.Name}] = raw
+	list := make([]RawEntry, 0, len(links))
+	for _, link := range links {
+		list = append(list, link)
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].Parent != list[j].Parent {
+			return list[i].Parent < list[j].Parent
+		}
+		return list[i].Name < list[j].Name
+	})
+	if volume.delta == nil {
+		volume.delta = make(map[uint32][]RawEntry)
+	}
+	volume.delta[raw.Record] = list
 	return true
 }
 
-func (volume *volumeState) removeRecord(record uint32) bool {
+// removeLink 移除记录号的一个目录链接；同一文件的其它硬链接保持不变。
+func (volume *volumeState) removeLink(record, parent uint32, name string) bool {
 	changed := false
-	if _, ok := volume.delta[record]; ok {
-		delete(volume.delta, record)
-		changed = true
+	if entries := volume.delta[record]; len(entries) > 0 {
+		kept := entries[:0]
+		for _, entry := range entries {
+			if entry.Parent == parent && entry.Name == name {
+				changed = true
+				continue
+			}
+			kept = append(kept, entry)
+		}
+		for i := len(kept); i < len(entries); i++ {
+			entries[i] = RawEntry{}
+		}
+		if len(kept) == 0 {
+			delete(volume.delta, record)
+		} else {
+			volume.delta[record] = kept
+		}
 	}
-	if ref, ok := volume.base.SlotForRecord(record); ok {
+	for _, ref := range volume.base.SlotsForRecord(record) {
+		if _, deleted := volume.deleted[ref]; deleted {
+			continue
+		}
+		link, ok := volume.baseLink(ref, record)
+		if !ok || link.Parent != parent || link.Name != name {
+			continue
+		}
 		if volume.deleted == nil {
 			volume.deleted = make(map[Ref]struct{})
 		}
-		if _, exists := volume.deleted[ref]; !exists {
-			volume.deleted[ref] = struct{}{}
-			changed = true
-		}
+		volume.deleted[ref] = struct{}{}
+		changed = true
 	}
 	return changed
 }
 
+// baseLink 把基础索引中的一个槽位还原成 RawEntry。
+func (volume *volumeState) baseLink(ref Ref, record uint32) (RawEntry, bool) {
+	entry, ok := volume.base.EntryAt(ref)
+	if !ok {
+		return RawEntry{}, false
+	}
+	base, ok := volume.base.BaseAt(ref)
+	if !ok {
+		return RawEntry{}, false
+	}
+	return RawEntry{
+		Name:   string(volume.base.NameBytes(entry.NameID)),
+		Parent: entry.ParentRecord(),
+		Record: record,
+		Size:   base.Size,
+		MTime:  base.MTime,
+		Flags:  entry.EntryFlags(),
+	}, true
+}
+
+func (volume *volumeState) deltaEntryCount() int {
+	total := 0
+	for _, entries := range volume.delta {
+		total += len(entries)
+	}
+	return total
+}
+
 func (volume *volumeState) rebuildDelta() {
-	if len(volume.delta) == 0 {
+	count := volume.deltaEntryCount()
+	if count == 0 {
 		volume.deltaIndex = nil
 		return
 	}
-	raw := make([]RawEntry, 0, len(volume.delta))
-	for _, entry := range volume.delta {
-		raw = append(raw, entry)
+	raw := make([]RawEntry, 0, count)
+	for _, entries := range volume.delta {
+		raw = append(raw, entries...)
 	}
 	volume.deltaIndex = Build(raw)
 }

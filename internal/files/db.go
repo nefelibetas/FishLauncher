@@ -13,7 +13,7 @@ import (
 
 const (
 	dbMagic     = "FSLFDB01"
-	dbVersion   = 3
+	dbVersion   = 6
 	dbHeadBytes = len(dbMagic) + 4
 )
 
@@ -65,12 +65,23 @@ func snapshotVolumes(volumes []*volumeState) []volumeSnapshot {
 			}
 		}
 		if len(volume.delta) > 0 {
-			snapshot.delta = make([]RawEntry, 0, len(volume.delta))
-			for _, entry := range volume.delta {
-				snapshot.delta = append(snapshot.delta, entry)
+			count := 0
+			for _, entries := range volume.delta {
+				count += len(entries)
+			}
+			snapshot.delta = make([]RawEntry, 0, count)
+			for _, entries := range volume.delta {
+				snapshot.delta = append(snapshot.delta, entries...)
 			}
 			sort.Slice(snapshot.delta, func(i, j int) bool {
-				return snapshot.delta[i].Record < snapshot.delta[j].Record
+				a, b := snapshot.delta[i], snapshot.delta[j]
+				if a.Record != b.Record {
+					return a.Record < b.Record
+				}
+				if a.Parent != b.Parent {
+					return a.Parent < b.Parent
+				}
+				return a.Name < b.Name
 			})
 		}
 		snapshots = append(snapshots, snapshot)
@@ -250,9 +261,9 @@ func readDatabase(path string, filter FilterOptions) ([]*volumeState, error) {
 		if deltaCount > uint64(in.remaining/18) {
 			return nil, errCorruptDatabase
 		}
-		var delta map[uint32]RawEntry
+		var delta map[uint32][]RawEntry
 		if deltaCount > 0 {
-			delta = make(map[uint32]RawEntry, int(deltaCount))
+			delta = make(map[uint32][]RawEntry, int(deltaCount))
 			for range deltaCount {
 				record, err := in.u32()
 				if err != nil {
@@ -278,14 +289,14 @@ func readDatabase(path string, filter FilterOptions) ([]*volumeState, error) {
 				if err != nil {
 					return nil, err
 				}
-				delta[record] = RawEntry{
+				delta[record] = append(delta[record], RawEntry{
 					Name:   name,
 					Parent: parent,
 					Record: record,
 					Size:   size,
 					MTime:  mtime,
 					Flags:  flags,
-				}
+				})
 			}
 		}
 		state := &volumeState{
@@ -614,7 +625,8 @@ func validateIndex(index *Index) error {
 	}
 	var prevFirst uint32
 	for i, block := range index.recordBlocks {
-		if i > 0 && block.first <= prevFirst {
+		// 同一记录号的多个硬链接可以跨编码块，连续块可能从相同记录号开始。
+		if i > 0 && block.first < prevFirst {
 			return errCorruptDatabase
 		}
 		if int(block.off) >= len(index.records) && len(index.records) > 0 {

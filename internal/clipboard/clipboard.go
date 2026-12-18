@@ -307,37 +307,79 @@ func flattenRepresentations(entry Entry) []Representation {
 	return reps
 }
 
-// History 在内存中保存全部剪贴板条目；内部按发生顺序追加，Entries 返回时
-// 倒序，让最新的条目排在最前面。它不持久化。
+const (
+	// MaxHistoryEntries 是剪贴板历史保留的最大条目数。
+	MaxHistoryEntries = 200
+	// MaxHistoryBytes 是剪贴板历史保存的全部格式数据的总字节上限。
+	MaxHistoryBytes = 32 << 20
+)
+
+// History 在内存中保存近期剪贴板条目；内部按发生顺序追加，Entries 返回时
+// 倒序，让最新的条目排在最前面。超出条数或字节上限时丢弃最旧的条目，
+// 单条超过字节上限的内容不保存。它不持久化。
 type History struct {
-	mu      sync.RWMutex
-	next    uint64
-	entries []Entry
+	mu         sync.RWMutex
+	next       uint64
+	entries    []Entry
+	totalBytes int64
+	maxEntries int
+	maxBytes   int64
 }
 
-// NewHistory 创建空的内存历史。
+// NewHistory 创建空的内存历史，使用默认容量上限。
 func NewHistory() *History {
-	return &History{}
+	return newHistory(MaxHistoryEntries, MaxHistoryBytes)
 }
 
-// Add 转换并追加一个剪贴板快照，返回保存后的条目。
+func newHistory(maxEntries int, maxBytes int64) *History {
+	return &History{maxEntries: maxEntries, maxBytes: maxBytes}
+}
+
+// Add 转换并保存一个剪贴板快照，返回保存后的条目；快照不可读或超过单条
+// 容量上限时返回 false。
 func (history *History) Add(data transfer.Data, capturedAt time.Time) (Entry, bool) {
 	entry, ok := FromData(data, capturedAt)
 	if !ok {
 		return Entry{}, false
 	}
-	return history.AddEntry(entry), true
+	return history.AddEntry(entry)
 }
 
 // AddEntry 把一个已转换的条目记录到历史并分配 ID。调用方可以在后台
-// 转换快照，再在主线程调用它。
-func (history *History) AddEntry(entry Entry) Entry {
+// 转换快照，再在主线程调用它。超过容量上限时丢弃最旧的条目；单条内容
+// 本身超过字节上限时不保存并返回 false。
+func (history *History) AddEntry(entry Entry) (Entry, bool) {
+	size := entryBytes(entry)
+	if size > history.maxBytes {
+		return Entry{}, false
+	}
 	history.mu.Lock()
 	defer history.mu.Unlock()
 	history.next++
 	entry.ID = fmt.Sprintf("%d", history.next)
 	history.entries = append(history.entries, entry)
-	return entry
+	history.totalBytes += size
+	for len(history.entries) > history.maxEntries || history.totalBytes > history.maxBytes {
+		old := history.entries[0]
+		history.totalBytes -= entryBytes(old)
+		history.entries[0] = Entry{}
+		history.entries = history.entries[1:]
+	}
+	return entry, true
+}
+
+// entryBytes 统计条目各格式的数据量及文件列表路径占用的字节数。
+func entryBytes(entry Entry) int64 {
+	var size int64
+	for _, item := range entry.Items {
+		for _, rep := range item.Representations {
+			size += int64(len(rep.Data))
+		}
+	}
+	for _, file := range entry.Files {
+		size += int64(len(file.Path) + len(file.Name))
+	}
+	return size
 }
 
 // Entries 返回全部条目的副本，按时间倒序排列，最新的在最前面。
@@ -357,7 +399,11 @@ func (history *History) Delete(id string) bool {
 	defer history.mu.Unlock()
 	for i := range history.entries {
 		if history.entries[i].ID == id {
-			history.entries = append(history.entries[:i], history.entries[i+1:]...)
+			history.totalBytes -= entryBytes(history.entries[i])
+			copy(history.entries[i:], history.entries[i+1:])
+			last := len(history.entries) - 1
+			history.entries[last] = Entry{}
+			history.entries = history.entries[:last]
 			return true
 		}
 	}

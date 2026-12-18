@@ -173,3 +173,41 @@ func TestParallelSearchKeepsOrderAndUniqueness(t *testing.T) {
 		}
 	}
 }
+
+func TestSlotsForRecordHardLinks(t *testing.T) {
+	const links = 100
+	raw := make([]RawEntry, 0, links+2)
+	raw = append(raw, RawEntry{Name: "before.txt", Parent: 1, Record: 400})
+	for i := range links {
+		raw = append(raw, RawEntry{
+			Name: fmt.Sprintf("link_%03d.txt", i), Parent: uint32(10 + i), Record: 500, Size: 7, MTime: 9,
+		})
+	}
+	raw = append(raw, RawEntry{Name: "after.txt", Parent: 1, Record: 600})
+	index := Build(raw)
+	refs := index.SlotsForRecord(500)
+	if len(refs) != links {
+		t.Fatalf("SlotsForRecord(500) = %d slots, want %d", len(refs), links)
+	}
+	names := make(map[string]bool, links)
+	for _, ref := range refs {
+		entry, ok := index.EntryAt(ref)
+		if !ok {
+			t.Fatalf("EntryAt(%d) not found", ref)
+		}
+		base, ok := index.BaseAt(ref)
+		if !ok || base.Size != 7 || base.MTime != 9 {
+			t.Fatalf("BaseAt(%d) = %+v ok=%v", ref, base, ok)
+		}
+		names[string(index.NameBytes(entry.NameID))] = true
+	}
+	if len(names) != links {
+		t.Fatalf("SlotsForRecord(500) returned %d distinct names, want %d", len(names), links)
+	}
+	if got := index.SlotsForRecord(400); len(got) != 1 {
+		t.Fatalf("SlotsForRecord(400) = %d slots, want 1", len(got))
+	}
+	if got := index.SlotsForRecord(9999); len(got) != 0 {
+		t.Fatalf("SlotsForRecord(9999) = %d slots, want 0", len(got))
+	}
+}

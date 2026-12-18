@@ -16,6 +16,9 @@ type storedSettings struct {
 	// IgnoreRules 是文件搜索的忽略路径列表及各自启用状态；nil 表示从未
 	// 保存过，调用方会填入内置默认清单；空切片表示用户已删除全部条目。
 	IgnoreRules []files.IgnoreRule `json:"ignorePaths"`
+	// IgnoreRulesVersion 记录内置忽略规则清单已并入的版本，用于把新增的
+	// 内置项并入旧设置一次；缺少该字段的旧设置为 0。
+	IgnoreRulesVersion int `json:"ignoreRulesVersion,omitempty"`
 	// SearchEngine 是默认搜索引擎的 Id；空字符串表示使用内置默认值。
 	SearchEngine string `json:"searchEngine,omitempty"`
 	// DeletedEngines 记录被用户删除的内置搜索引擎 Id，启动时过滤掉。

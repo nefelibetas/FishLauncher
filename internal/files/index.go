@@ -176,7 +176,10 @@ func Build(raw []RawEntry) *Index {
 		records[slot] = recordSlot{Record: raw[i].Record, Slot: slot}
 	}
 	sort.Slice(records, func(i, j int) bool {
-		return records[i].Record < records[j].Record
+		if records[i].Record != records[j].Record {
+			return records[i].Record < records[j].Record
+		}
+		return records[i].Slot < records[j].Slot
 	})
 	encodedRecords, recordBlocks := encodeRecords(records)
 
@@ -284,6 +287,55 @@ func (index *Index) SlotForRecord(record uint32) (Ref, bool) {
 		}
 	}
 	return 0, false
+}
+
+// SlotsForRecord 返回记录号对应的全部槽位；硬链接会让同一记录号对应多个
+// 名称条目。
+func (index *Index) SlotsForRecord(record uint32) []Ref {
+	if index == nil || len(index.recordBlocks) == 0 {
+		return nil
+	}
+	blocks := index.recordBlocks
+	var refs []Ref
+	scan := func(blockIndex int) {
+		block := blocks[blockIndex]
+		pos := int(block.off)
+		end := len(index.records)
+		if blockIndex+1 < len(blocks) {
+			end = int(blocks[blockIndex+1].off)
+		}
+		current := block.first
+		for j := 0; pos < end; j++ {
+			delta, n := binary.Uvarint(index.records[pos:])
+			if n <= 0 {
+				return
+			}
+			pos += n
+			if pos+4 > len(index.records) {
+				return
+			}
+			slot := binary.LittleEndian.Uint32(index.records[pos:])
+			pos += 4
+			if j > 0 {
+				current += uint32(delta)
+			}
+			if current == record {
+				refs = append(refs, Ref(slot))
+			} else if current > record {
+				return
+			}
+		}
+	}
+	// record 可能出现在第一个 first >= record 的块，也可能出现在它前一块
+	// 的末尾（同记录号的条目跨块）。
+	start := sort.Search(len(blocks), func(i int) bool { return blocks[i].first >= record })
+	if start > 0 {
+		scan(start - 1)
+	}
+	for ; start < len(blocks) && blocks[start].first == record; start++ {
+		scan(start)
+	}
+	return refs
 }
 
 // EntryCount 返回 Entry 数量。

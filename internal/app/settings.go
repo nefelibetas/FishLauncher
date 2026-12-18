@@ -98,6 +98,7 @@ func (l *Launcher) applyIgnoreRules(rules []files.IgnoreRule) {
 	cloned := make([]files.IgnoreRule, len(rules))
 	copy(cloned, rules)
 	l.settings.IgnoreRules = cloned
+	l.settings.IgnoreRulesVersion = files.IgnoreRulesVersion
 	saveSettings(l.settings)
 	l.Files.ApplyFilterOptions(files.FilterOptionsFromRules(cloned))
 }

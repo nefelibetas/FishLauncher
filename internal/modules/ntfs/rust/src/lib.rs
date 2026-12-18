@@ -93,12 +93,16 @@ impl Scanner for NativeScanner {
                 0
             };
             let old_or_deleted = event.reason & (REASON_FILE_DELETE | REASON_RENAME_OLD_NAME) != 0;
-            let (name, size, mtime, flags, parent) = if old_or_deleted {
-                (event.name, 0, 0, event_flags, parent)
-            } else if let Some(entry) = entry_for_record(&mut volume, record) {
-                (entry.name, entry.size, entry.m_time, entry.flags, entry.parent)
+            let (name, parent, size, mtime, flags) = if old_or_deleted {
+                (event.name, parent, 0, 0, event_flags)
+            } else if let Some((info_name, info_parent, size, mtime, flags)) = record_info(&mut volume, record) {
+                if event.name.is_empty() || parent == 0 {
+                    (info_name, info_parent, size, mtime, flags)
+                } else {
+                    (event.name, parent, size, mtime, flags)
+                }
             } else {
-                (event.name, 0, 0, event_flags, parent)
+                (event.name, parent, 0, 0, event_flags)
             };
             changes.push(Change {
                 usn: event.usn,
@@ -144,14 +148,13 @@ impl Iterator for ScanState {
         self.next = end;
 
         let mut entries = Vec::new();
+        let mut scratch = Vec::new();
         let result = self.volume.scan_mft_batched(
             start,
             end,
             SCAN_BUFFER_BYTES,
             |volume, index, bytes| {
-                if let Some(entry) = parse_entry(volume, index, bytes) {
-                    entries.push(entry);
-                }
+                let _ = append_entries(volume, index, bytes, &mut scratch, &mut entries);
                 Ok(())
             },
         );
@@ -216,18 +219,12 @@ struct NameCandidate {
     name: String,
     size: u32,
     mtime: u32,
-    namespace: Namespace,
 }
 
-fn entry_for_record(volume: &mut NtfsVolume<RawVolume>, record: u32) -> Option<Entry> {
-    let index = u64::from(record);
+fn record_info(volume: &mut NtfsVolume<RawVolume>, record_number: u32) -> Option<(String, u32, u32, u32, u16)> {
+    let index = u64::from(record_number);
     let bytes = volume.read_mft_record(index).ok()?;
-    parse_entry(volume, index, &bytes)
-}
-
-fn parse_entry(volume: &mut NtfsVolume<RawVolume>, index: u64, bytes: &[u8]) -> Option<Entry> {
-    let record_number = u32::try_from(index).ok()?;
-    let record = MftRecord::parse(bytes).ok()?;
+    let record = MftRecord::parse(&bytes).ok()?;
     let header = record.header();
     if !header.is_in_use()
         || header.base_record != 0
@@ -236,8 +233,8 @@ fn parse_entry(volume: &mut NtfsVolume<RawVolume>, index: u64, bytes: &[u8]) -> 
     {
         return None;
     }
-
-    let mut chosen: Option<NameCandidate> = None;
+    let is_directory = header.is_directory();
+    let mut fallback = None;
     for attribute in record.attributes() {
         let Ok(attribute) = attribute else {
             break;
@@ -251,42 +248,146 @@ fn parse_entry(volume: &mut NtfsVolume<RawVolume>, index: u64, bytes: &[u8]) -> 
         if file_name.namespace == Namespace::Dos {
             continue;
         }
-        let candidate = candidate_from(&file_name)?;
-        let replace = match &chosen {
-            None => true,
-            Some(existing) => existing.namespace != Namespace::Win32 && candidate.namespace == Namespace::Win32,
+        let Some(candidate) = candidate_from(&file_name) else {
+            continue;
         };
-        if replace {
-            chosen = Some(candidate);
-            if chosen.as_ref().is_some_and(|value| value.namespace == Namespace::Win32) {
-                break;
-            }
+        if candidate.name.is_empty() {
+            continue;
         }
+        fallback = Some((candidate.name, candidate.parent, candidate.mtime));
+        break;
     }
-
-    let name = chosen?;
-    if name.name.is_empty() {
-        return None;
-    }
-    let size = if header.is_directory() {
+    let (name, parent, mtime) = fallback?;
+    let size = if is_directory {
         0
     } else {
         resolve_unnamed_data_size(volume, &record, index)
-            .unwrap_or(u64::from(name.size))
+            .unwrap_or(0)
             .min(u64::from(u32::MAX)) as u32
     };
-    Some(Entry {
-        name: name.name,
-        parent: name.parent,
-        record: record_number,
-        size,
-        m_time: name.mtime,
-        flags: if header.is_directory() {
-            ntfs_flags::FLAG_DIRECTORY
-        } else {
-            0
-        },
-    })
+    let flags = if is_directory {
+        ntfs_flags::FLAG_DIRECTORY
+    } else {
+        0
+    };
+    Some((name, parent, size, mtime, flags))
+}
+
+// append_entries 追加一条 MFT 记录的所有非 DOS 文件名；硬链接共享同一
+// MFT 记录号，但每个目录链接各占一条 Entry。
+fn append_entries(
+    volume: &mut NtfsVolume<RawVolume>,
+    index: u64,
+    bytes: &[u8],
+    scratch: &mut Vec<NameCandidate>,
+    out: &mut Vec<Entry>,
+) -> Option<()> {
+    let record_number = u32::try_from(index).ok()?;
+    let record = MftRecord::parse(bytes).ok()?;
+    let header = record.header();
+    if !header.is_in_use()
+        || header.base_record != 0
+        || header.record_number == ROOT_RECORD
+        || record_number == ROOT_RECORD
+    {
+        return None;
+    }
+    let is_directory = header.is_directory();
+
+    scratch.clear();
+    for attribute in record.attributes() {
+        let Ok(attribute) = attribute else {
+            break;
+        };
+        if attribute.header().type_code != ATTRIBUTE_FILE_NAME {
+            continue;
+        }
+        let Ok(file_name) = attribute.as_file_name() else {
+            continue;
+        };
+        push_file_name(scratch, &file_name);
+    }
+
+    // 硬链接很多时部分 $FILE_NAME 属性会溢出到扩展 MFT 记录，经
+    // $ATTRIBUTE_LIST 引用；只处理指向其它记录的 FILE_NAME 项，基础记录
+    // 中的属性已在上面收集。
+    if let Some(value) = attribute_list_value(volume, &record) {
+        if let Ok(list) = AttributeList::parse(&value) {
+            let mut seen = Vec::new();
+            for entry in list.entries() {
+                let Ok(entry) = entry else {
+                    break;
+                };
+                if entry.type_code != ATTRIBUTE_FILE_NAME {
+                    continue;
+                }
+                let reference = entry.file_reference;
+                if reference.record_number == u64::from(record_number) {
+                    continue;
+                }
+                let raw_reference = reference.to_raw();
+                if seen.contains(&raw_reference) {
+                    continue;
+                }
+                seen.push(raw_reference);
+                let Ok(extension_number) = u32::try_from(reference.record_number) else {
+                    continue;
+                };
+                let Ok(extension_bytes) = volume.read_mft_record(u64::from(extension_number)) else {
+                    continue;
+                };
+                let Ok(extension) = MftRecord::parse(&extension_bytes) else {
+                    continue;
+                };
+                let extension_header = extension.header();
+                if !extension_header.is_in_use()
+                    || extension_header.sequence_number != reference.sequence_number
+                    || extension_header.base_record & 0x0000_FFFF_FFFF_FFFF != u64::from(record_number)
+                {
+                    continue;
+                }
+                for attribute in extension.attributes() {
+                    let Ok(attribute) = attribute else {
+                        break;
+                    };
+                    if attribute.header().type_code != ATTRIBUTE_FILE_NAME {
+                        continue;
+                    }
+                    let Ok(file_name) = attribute.as_file_name() else {
+                        continue;
+                    };
+                    push_file_name(scratch, &file_name);
+                }
+            }
+        }
+    }
+    if scratch.is_empty() {
+        return None;
+    }
+
+    let size = if is_directory {
+        0
+    } else {
+        resolve_unnamed_data_size(volume, &record, index)
+            .unwrap_or(u64::from(scratch[0].size))
+            .min(u64::from(u32::MAX)) as u32
+    };
+    let flags = if is_directory {
+        ntfs_flags::FLAG_DIRECTORY
+    } else {
+        0
+    };
+    for candidate in scratch.drain(..) {
+        out.push(Entry {
+            name: candidate.name,
+            parent: candidate.parent,
+            record: record_number,
+            size,
+            m_time: candidate.mtime,
+            flags,
+        });
+    }
+    Some(())
 }
 
 // `$FILE_NAME` 里的 real_size 不总是与数据流同步；优先读取无名
@@ -442,6 +543,25 @@ fn unnamed_data_size(record: &MftRecord<'_>) -> Option<u64> {
     size
 }
 
+fn push_file_name(scratch: &mut Vec<NameCandidate>, file_name: &FileName<'_>) {
+    if file_name.namespace == Namespace::Dos {
+        return;
+    }
+    let Some(candidate) = candidate_from(file_name) else {
+        return;
+    };
+    if candidate.name.is_empty() {
+        return;
+    }
+    if scratch
+        .iter()
+        .any(|existing| existing.parent == candidate.parent && existing.name == candidate.name)
+    {
+        return;
+    }
+    scratch.push(candidate);
+}
+
 fn candidate_from(file_name: &FileName<'_>) -> Option<NameCandidate> {
     let parent = u32::try_from(file_name.parent.record_number).ok()?;
     Some(NameCandidate {
@@ -449,7 +569,6 @@ fn candidate_from(file_name: &FileName<'_>) -> Option<NameCandidate> {
         name: file_name.name_lossy(),
         size: file_name.real_size.min(u32::MAX as u64) as u32,
         mtime: filetime_to_unix(file_name.modify_time),
-        namespace: file_name.namespace,
     })
 }
 

@@ -4,6 +4,7 @@ package app
 import (
 	"fmt"
 	"log"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -112,6 +113,11 @@ type Launcher struct {
 	Quitting bool
 	// 最近一次失焦的时间，用于托盘点击防抖
 	blurredAt time.Time
+	// memoryReleaseTimer 在清空查询后延迟触发一次 GC 并把空闲堆归还系统；
+	// 只在主线程读写，用来合并连续的释放请求。
+	memoryReleaseTimer *time.Timer
+	// uiContext 是面板窗口的界面上下文，用于把清理缓存投递回主线程。
+	uiContext *ui.Context
 	// settings 是 settings.json 的内存副本，设置窗口修改后写回磁盘。
 	settings storedSettings
 	// locale 是设置页使用的语言选择："" 跟随系统，或 MyGo 规范化的语言标签。
@@ -140,6 +146,11 @@ func NewLauncher() *Launcher {
 	locale := ui.NewSignal("")
 	if stored.IgnoreRules == nil {
 		stored.IgnoreRules = files.DefaultIgnoreRules()
+		stored.IgnoreRulesVersion = files.IgnoreRulesVersion
+	} else if stored.IgnoreRulesVersion < files.IgnoreRulesVersion {
+		stored.IgnoreRules = files.MergeDefaultIgnoreRules(stored.IgnoreRules, stored.IgnoreRulesVersion)
+		stored.IgnoreRulesVersion = files.IgnoreRulesVersion
+		saveSettings(stored)
 	}
 	shortcutAccelerator := initialShortcut(stored.Shortcut)
 	shortcutKeys, _ := ui.ParseKeyShortcut(shortcutAccelerator)
@@ -296,6 +307,7 @@ func NewLauncher() *Launcher {
 
 // View 是窗口的根布局：搜索栏、分隔线、内容区。
 func (l *Launcher) View() {
+	l.uiContext = ui.Current()
 	l.watchPageTransitions()
 	l.watchResults()
 	// 网页模式里切换搜索引擎时同步保存为默认引擎，下次启动沿用；在设置
@@ -395,6 +407,23 @@ func (l *Launcher) watchResults() {
 			}
 		},
 		func(s state, prev state) {
+			// 离开混合搜索后释放上一轮结果，避免旧结果切片继续挂在信号上。
+			if s.kind != launcher.PageHomeSearch {
+				if l.MixedApps != nil && len(l.MixedApps.Peek()) > 0 {
+					l.MixedApps.Set(nil)
+				}
+				if l.MixedFiles != nil && len(l.MixedFiles.Peek()) > 0 {
+					l.MixedFiles.Set(nil)
+				}
+			} else if l.Results != nil && len(l.Results.Peek()) > 0 {
+				l.Results.Set(nil)
+			}
+			// 删除查询后结果切片与界面元素会变成垃圾；延迟触发 GC 并归还
+			// 空闲堆，避免内存一直等到后续分配才回落。
+			if strings.TrimSpace(s.query) == "" &&
+				(strings.TrimSpace(prev.query) != "" || prev.kind == launcher.PageHomeSearch) {
+				l.scheduleMemoryRelease()
+			}
 			fileSearch := s.kind == launcher.PageFiles || s.kind == launcher.PageHomeSearch
 			// 查询或页面切换到文件结果时回到第一页；同一查询继续用已加载
 			// 的 limit。切换混合搜索的应用/文件标签不重置已加载页数。
@@ -437,6 +466,32 @@ func (l *Launcher) watchResults() {
 			}
 		},
 	)
+}
+
+// scheduleMemoryRelease 延迟在后台触发一次 GC 并把空闲堆归还系统。清空
+// 查询后旧结果与界面元素已卸载，但 Go 不会在分配停顿时主动归还内存；
+// 用短延迟合并连续清理请求，给界面时间丢弃旧元素。
+func (l *Launcher) scheduleMemoryRelease() {
+	const delay = 200 * time.Millisecond
+	if l.memoryReleaseTimer != nil {
+		l.memoryReleaseTimer.Stop()
+	}
+	// 清空查询后不再需要为已经消失的文件结果继续加载图标。
+	if l.Apps != nil {
+		l.Apps.ClearPendingIcons()
+	}
+	l.memoryReleaseTimer = time.AfterFunc(delay, func() {
+		if c := l.uiContext; c != nil {
+			c.Post(func() {
+				// MyGo 的文字布局缓存会保留刚滚过的行文本；清空查询后
+				// 主动释放，否则这部分内存会一直留在堆里。
+				c.TextSystem().Forget()
+				go debug.FreeOSMemory()
+			})
+			return
+		}
+		debug.FreeOSMemory()
+	})
 }
 
 // selectMixedSection 切换主页混合搜索的当前类别，并记住两个类别各自的
@@ -549,7 +604,9 @@ func (launcher *Launcher) acceptClipboardEntry(entry clipboard.Entry) {
 		return
 	}
 	launcher.lastClipboardWrite = nil
-	launcher.Clipboard.AddEntry(entry)
+	if _, ok := launcher.Clipboard.AddEntry(entry); !ok {
+		return
+	}
 	launcher.ClipboardEntries.Set(launcher.Clipboard.Entries())
 }
 

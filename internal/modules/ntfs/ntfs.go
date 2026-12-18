@@ -15,8 +15,9 @@ type Scanner interface {
 	// Volumes returns the local NTFS volumes that can be scanned.
 	Volumes() ([]Volume, error)
 	// Scan yields MFT records in batches for volumeID. Each batch contains
-	// in-use base records with a preferred Win32 name. Opening a volume
-	// normally requires administrator rights.
+	// one entry per non-DOS file name of every in-use base record; hard links
+	// share the same Record but have their own Name and Parent. Opening a
+	// volume normally requires administrator rights.
 	Scan(ctx context.Context, volumeID string) iter.Seq2[[]Entry, error]
 	// Journal returns the current USN journal state for volumeID.
 	Journal(volumeID string) (Journal, error)
@@ -35,7 +36,8 @@ type Volume struct {
 	Label string
 }
 
-// Entry is one MFT record.
+// Entry is one directory link of an MFT record; hard links share Record but
+// have their own Name and Parent.
 type Entry struct {
 	Name string
 	// Parent is the parent directory MFT record number.
@@ -66,7 +68,7 @@ type UsnBatch struct {
 	Changes   []Change
 }
 
-// Change is one USN change event.
+// Change is one USN change event; Parent and Name identify the affected link.
 type Change struct {
 	USN    int64
 	Reason uint32
