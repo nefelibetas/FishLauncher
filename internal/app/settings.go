@@ -48,6 +48,7 @@ func (l *Launcher) createSettingsWindow() {
 		Content:           ui.View(l.SettingsView),
 	})
 	l.settingsWindow = win
+	mygo.App.OnLocaleChanged(func(string) { win.SetTitle(locales.Settings()) })
 	win.OnClose(func(event *mygo.CloseEvent) {
 		if l.Quitting {
 			return
@@ -104,6 +105,13 @@ func (l *Launcher) applyIgnoreRules(rules []files.IgnoreRule) {
 // rebuildFileIndex 手动触发文件索引的完整重建，丢弃数据库缓存。
 func (l *Launcher) rebuildFileIndex() {
 	l.Files.Rebuild()
+}
+
+// setLocale 切换应用界面语言并保存；空字符串表示跟随系统语言。语言切换
+// 不改变设置窗口的布局，只更新选中状态和窗口标题。
+func (l *Launcher) setLocale(tag string) {
+	mygo.App.SetLocale(tag)
+	l.locale.Set(mygo.App.ChosenLocale())
 }
 
 // setDefaultEngine 切换默认搜索引擎并写入 settings.json。

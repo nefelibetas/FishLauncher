@@ -11,6 +11,7 @@ import (
 	"koi/internal/launcher"
 	"koi/locales"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -54,6 +55,10 @@ type SettingsOptions struct {
 	HomeLayout *ui.Signal[launcher.HomeLayout]
 	// SetHomeLayout 切换并保存主页根页面显示形式。
 	SetHomeLayout func(launcher.HomeLayout)
+	// Locale 是当前语言选择：空字符串表示跟随系统语言，或 "zh-Hans"/"en"。
+	Locale *ui.Signal[string]
+	// SetLocale 切换并保存应用界面语言；空字符串表示跟随系统语言。
+	SetLocale func(string)
 	// Minimize / ToggleMaximize / Close 控制设置窗口。
 	Minimize       func()
 	ToggleMaximize func()
@@ -151,6 +156,7 @@ func (pane *SettingsPane) View() ui.Element {
 	return ui.Column().Style(design.SettingsRoot).Children(func() {
 		pane.titleBar()
 		ui.ScrollView().Style(design.SettingsScroll).Children(func() {
+			pane.generalSection()
 			pane.startupSection()
 			pane.filterSection()
 			pane.engineSection()
@@ -251,6 +257,49 @@ func (pane *SettingsPane) titleBar() {
 				})
 		})
 	})
+}
+
+// generalSection 是应用通用配置：界面语言。
+func (pane *SettingsPane) generalSection() {
+	ui.Column().Style(design.SettingsSection).Children(func() {
+		ui.Text(locales.SettingsGeneral()).Style(design.SettingsSectionTitle)
+		pane.languageRow()
+	})
+}
+
+// languageRow 是界面语言设置行：跟随系统、简体中文、English。
+func (pane *SettingsPane) languageRow() {
+	ui.Row().Style(design.SettingsRow).Children(func() {
+		ui.Column().Style(design.SettingsRowText).Children(func() {
+			ui.Text(locales.SettingsLanguage()).Style(design.SettingsRowTitle)
+			ui.Text(locales.SettingsLanguageHint()).Style(design.SettingsRowHint)
+		})
+		ui.Row().Style(design.SettingsSegmented).Children(func() {
+			pane.languageOption(locales.LanguageSystem(), "")
+			pane.languageOption(i18n.Autonym("zh-Hans"), "zh-Hans")
+			pane.languageOption(i18n.Autonym("en"), "en")
+		})
+	})
+}
+
+// languageOption 是分段控件中的一个语言选项；tag 为空表示跟随系统。
+func (pane *SettingsPane) languageOption(label, tag string) {
+	ui.Box().
+		Style(design.SettingsSegment, style.Dynamic(func() style.Attr {
+			if pane.opts.Locale != nil && pane.opts.Locale.Get() == tag {
+				return design.SettingsSegmentActive
+			}
+			return style.Attr{}
+		})).
+		Label(label).
+		OnClick(func() {
+			if pane.opts.SetLocale != nil {
+				pane.opts.SetLocale(tag)
+			}
+		}).
+		Children(func() {
+			ui.Text(label)
+		})
 }
 
 // startupSection 是开机自启动配置。

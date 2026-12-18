@@ -1,0 +1,119 @@
+# Koi
+
+[English](README.md) | [简体中文](README.zh-CN.md)
+
+Koi 是一款快速、键盘优先的 Windows 启动器，使用 Go 和 [MyGo](https://github.com/egoist/mygo) 构建。
+
+它将应用和 NTFS 文件即时搜索、网页搜索、剪贴板历史、书签以及常用 Windows 系统操作集成在一个原生面板中，平时不打扰，需要时通过全局快捷键唤出。
+
+## 功能
+
+- **应用即时搜索** — 索引已安装应用，支持名称、拼音和首字母匹配。Koi 运行期间会刷新应用列表，新安装的应用无需重启即可搜到。
+- **NTFS 文件搜索** — 通过 MFT 扫描 NTFS 卷，并使用 USN Journal 保持搜索结果实时更新，同时将索引缓存到磁盘以加快启动。文件搜索需要管理员权限；如果取消 UAC 提权，Koi 会继续以普通权限运行，但不提供文件搜索。
+- **主页混合搜索** — 在主页同时搜索应用和文件，使用 `Tab` / `Shift+Tab` 在“应用”和“文件”结果分组间切换。
+- **网页搜索** — 内置必应、百度、Google 和 DuckDuckGo，并支持使用 `%s` 作为关键词占位符的自定义搜索引擎。搜索引擎站点图标会获取并缓存在本地。
+- **剪贴板历史** — 在内存中记录文本、图片、文件列表及其他剪贴板格式，提供预览和元数据；可将条目复制回剪贴板或删除。
+- **书签与主页** — 固定应用、添加网址或本地路径书签、调整主页条目顺序，并在列表和网格布局之间切换。
+- **Windows 集成** — 托盘图标、可配置全局快捷键、登录时以管理员权限启动、单实例运行，以及“以管理员身份运行”“复制路径”“打开文件位置”“打开方式”“属性”等右键操作。
+- **原生界面** — 使用 MyGo `ui` 包构建的无边框亚克力面板，支持简体中文和英文界面。
+
+## 使用
+
+启动 Koi 后，按下全局快捷键（默认 `Alt+Space`）显示或隐藏面板。直接输入即可搜索。点击右下角的设置按钮可以配置界面语言、快捷键、开机自启动、默认搜索引擎、主页布局和文件搜索忽略目录。
+
+| 快捷键 | 操作 |
+| --- | --- |
+| `Alt+Space` | 显示或隐藏 Koi（可在设置中修改） |
+| `↑` / `↓` | 移动选中项（网格布局下也可用方向键导航） |
+| `Tab` / `Shift+Tab` | 在主页混合搜索的“应用”和“文件”结果间切换 |
+| `Enter` | 打开选中条目 |
+| `Ctrl+Enter` | 以管理员身份运行选中的应用或固定应用（如适用） |
+| `Esc` | 关闭添加表单、清空查询、返回主页或隐藏面板 |
+| 右键 | 打开选中条目的右键菜单 |
+
+当 Koi 以管理员权限运行时，正常打开的项目会交给普通权限辅助进程执行，不会继承管理员令牌；选择“以管理员身份运行”时，则由辅助进程发起 UAC 提权。
+
+## 环境要求
+
+- Windows
+- [Go](https://go.dev/) 1.27.3 或更高版本（以 `go.mod` 声明为准）
+- 安装 Rust 工具链（含 Cargo），用于构建原生 NTFS 模块
+- `bash`（Git Bash 或 WSL），用于运行 `scripts/build.sh`
+
+MyGo CLI 已在 `go.mod` 中声明为 Go tool 依赖；下载模块后可直接通过 `go tool mygo` 使用，无需单独安装。
+
+## 开发
+
+```sh
+git clone https://github.com/nefelibetas/Koi.git
+cd Koi
+
+# 运行开发构建
+go tool mygo dev
+```
+
+构建 Windows 发布产物：
+
+```sh
+bash scripts/build.sh
+```
+
+构建产物会写入 `build/windows-amd64/`，包括 `Koi.exe` 和安装包（`Koi-setup-<version>-<arch>.exe`）。构建脚本会把 MyGo 生成的小写前缀 `koi-setup-*.exe` 重命名为 `Koi-` 前缀。
+
+运行检查：
+
+```sh
+go tool mygo vet .
+CGO_ENABLED=0 go test ./...
+go tool mygo i18n check -generated
+```
+
+修改 `locales/en.json` 或 `locales/zh-Hans.json` 的文案后，需要重新生成 Go 目录：
+
+```sh
+go tool mygo generate
+```
+
+## 数据与文件
+
+| 路径 | 内容 |
+| --- | --- |
+| `%APPDATA%\Koi\settings.json` | 用户设置：快捷键、主页布局与顺序、默认搜索引擎、忽略路径 |
+| `%APPDATA%\Koi\locale` | 已保存的界面语言（MyGo 用户数据） |
+| `%APPDATA%\Koi\bookmarks.json` | 书签与固定应用 |
+| `%APPDATA%\Koi\search-engines.json` | 自定义网页搜索引擎 |
+| `%LOCALAPPDATA%\Koi\files.db` | 缓存的 NTFS 文件索引 |
+| `%LOCALAPPDATA%\Koi\icons\` | 缓存的搜索引擎站点图标 |
+| 计划任务 `Koi` | 启用开机自启动时由任务计划程序管理的管理员启动任务 |
+
+剪贴板历史只保存在内存中，不会写入磁盘。
+
+## 项目结构
+
+```text
+.
+├── main.go                 应用入口、提权与单实例初始化
+├── internal/
+│   ├── app/                启动器状态、窗口、托盘、设置、快捷键与提权辅助
+│   ├── apps/               已安装应用目录、拼音搜索与图标缓存
+│   ├── bookmarks/          书签存储
+│   ├── clipboard/          剪贴板历史快照
+│   ├── components/         共享 UI 组件
+│   ├── design/             设计 token、样式与动效
+│   ├── files/              NTFS 文件索引、过滤、增量更新与缓存
+│   ├── icons/              内嵌 SVG 图标
+│   ├── launcher/           页面/模式/动作/搜索引擎模型
+│   ├── modules/ntfs/       原生 Rust NTFS 模块（MFT 与 USN Journal）
+│   ├── pages/              输入、内容、工具栏、设置与剪贴板面板
+│   ├── search/             共享文本搜索索引
+│   └── shell/              Windows shell 集成、提权与自启动
+├── locales/                zh-Hans 和 en 消息目录及生成的 Go 访问器
+├── resources/              应用图标
+└── scripts/                构建辅助脚本
+```
+
+## 致谢
+
+- 使用 [MyGo](https://github.com/egoist/mygo) 构建。
+- NTFS 解析使用 [ntfs-rs](https://github.com/nefelibetas/ntfs-rs)。
+- 图标基于 [Lucide](https://lucide.dev/)，许可证见 `internal/icons/LICENSE`。

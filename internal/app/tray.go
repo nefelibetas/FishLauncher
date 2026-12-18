@@ -2,6 +2,7 @@ package app
 
 import (
 	"log"
+	"runtime"
 	"time"
 
 	"koi/locales"
@@ -13,7 +14,12 @@ import (
 // 托盘时只记录日志，应用其余部分照常运行。
 func (launcher *Launcher) setUpTray() {
 	var err error
-	launcher.Tray, err = mygo.NewTray(mygo.TrayOptions{Icon: trayIcon(), IconIsTemplate: true, ToolTip: "Koi"})
+	launcher.Tray, err = mygo.NewTray(mygo.TrayOptions{
+		ID:             "xyz.bridgefish.koi",
+		Icon:           trayIcon(),
+		IconIsTemplate: runtime.GOOS == "darwin",
+		ToolTip:        "Koi",
+	})
 	if err != nil {
 		log.Print("no tray icon: ", err)
 		return

@@ -1,0 +1,119 @@
+# Koi
+
+[English](README.md) | [简体中文](README.zh-CN.md)
+
+Koi is a fast, keyboard-driven launcher for Windows, built with Go and [MyGo](https://github.com/egoist/mygo).
+
+It combines instant app and NTFS file search with web search, a clipboard history, bookmarks, and a small set of Windows system actions in a single native panel that stays out of the way until you summon it with a global shortcut.
+
+## Features
+
+- **Instant app search** — indexes installed applications and matches names, pinyin, and initials. Results refresh while Koi is running so newly installed apps show up without a restart.
+- **NTFS file search** — scans NTFS volumes through their MFT and keeps search results current with the USN Journal, with an on-disk index cache for faster startups. File search requires administrator rights; if UAC is declined, Koi continues to run as a standard user without file search.
+- **Mixed home search** — search apps and files together from the home page and switch between the two result sections with `Tab` / `Shift+Tab`.
+- **Web search** — built-in Bing, Baidu, Google, and DuckDuckGo engines plus custom engines using `%s` as the query placeholder. Search engine favicons are fetched and cached locally.
+- **Clipboard history** — captures text, images, file lists, and other clipboard formats in memory, with previews and metadata for each entry; copy an entry back to the clipboard or delete it.
+- **Bookmarks and home page** — pin apps and add URL or file path bookmarks, reorder home items, and choose between list and grid layouts.
+- **Windows integration** — tray icon, configurable global shortcut, launch at login with administrator rights, single-instance behavior, and context actions such as run as administrator, copy path, open file location, open with, and properties.
+- **Native UI** — built with MyGo's `ui` package in a frameless acrylic panel, with Simplified Chinese and English interface languages.
+
+## Usage
+
+Start Koi and press its global shortcut (default: `Alt+Space`) to show or hide the panel. Type to search. The settings button in the bottom-right corner opens options for the interface language, shortcut, startup behavior, default search engine, home layout, and ignored file-search directories.
+
+| Key | Action |
+| --- | --- |
+| `Alt+Space` | Show or hide Koi (configurable in Settings) |
+| `Up` / `Down` | Move selection (arrow keys also navigate the grid layout) |
+| `Tab` / `Shift+Tab` | Switch between Apps and Files in mixed home search |
+| `Enter` | Open the selected item |
+| `Ctrl+Enter` | Run the selected app or pinned app as administrator, where supported |
+| `Esc` | Close an add form, clear the query, return to home, or hide the panel |
+| Right-click | Open the context menu for the selected item |
+
+When Koi is running elevated, items opened normally are handed to a non-elevated helper process so they do not inherit administrator privileges. Choosing **Run as administrator** raises a UAC prompt through the helper instead.
+
+## Requirements
+
+- Windows
+- [Go](https://go.dev/) 1.27.3 or newer (as declared in `go.mod`)
+- Rust toolchain with Cargo for building the native NTFS module
+- `bash` (Git Bash or WSL) for `scripts/build.sh`
+
+The MyGo CLI is declared as a Go tool dependency in `go.mod`; `go tool mygo` works without a separate installation once modules are downloaded.
+
+## Development
+
+```sh
+git clone https://github.com/nefelibetas/Koi.git
+cd Koi
+
+# Run a development build
+go tool mygo dev
+```
+
+Build release artifacts for Windows:
+
+```sh
+bash scripts/build.sh
+```
+
+The build writes `Koi.exe` and the installer (`Koi-setup-<version>-<arch>.exe`) under `build/windows-amd64/`. The script renames MyGo's lowercase `koi-setup-*.exe` installer to the `Koi-` prefix.
+
+Run the checks:
+
+```sh
+go tool mygo vet .
+CGO_ENABLED=0 go test ./...
+go tool mygo i18n check -generated
+```
+
+After changing strings in `locales/en.json` or `locales/zh-Hans.json`, regenerate the Go catalog:
+
+```sh
+go tool mygo generate
+```
+
+## Data and files
+
+| Path | Contents |
+| --- | --- |
+| `%APPDATA%\Koi\settings.json` | User settings: shortcut, home layout/order, default engine, ignored paths |
+| `%APPDATA%\Koi\locale` | Saved interface language (MyGo user data) |
+| `%APPDATA%\Koi\bookmarks.json` | Bookmarks and pinned apps |
+| `%APPDATA%\Koi\search-engines.json` | Custom web search engines |
+| `%LOCALAPPDATA%\Koi\files.db` | Cached NTFS file index |
+| `%LOCALAPPDATA%\Koi\icons\` | Cached search engine favicons |
+| Scheduled task `Koi` | Administrator launch at login when enabled, managed through Task Scheduler |
+
+Clipboard history is kept in memory only and is not written to disk.
+
+## Project layout
+
+```text
+.
+├── main.go                 application entry point, elevation and single-instance setup
+├── internal/
+│   ├── app/                launcher state, window, tray, settings, shortcuts, elevation helpers
+│   ├── apps/               installed app catalog, pinyin search and icon cache
+│   ├── bookmarks/          bookmark storage
+│   ├── clipboard/          clipboard history snapshots
+│   ├── components/         shared UI components
+│   ├── design/             design tokens, styles and motion
+│   ├── files/              NTFS file index, filtering, incremental updates and cache
+│   ├── icons/              embedded SVG icons
+│   ├── launcher/           page/mode/action/search-engine models
+│   ├── modules/ntfs/       native Rust NTFS module (MFT and USN Journal)
+│   ├── pages/              input, content, utility, settings and clipboard panes
+│   ├── search/             shared text search index
+│   └── shell/              Windows shell integration, elevation and autostart
+├── locales/                zh-Hans and en message catalogs plus generated Go accessors
+├── resources/              application icon
+└── scripts/                build helper
+```
+
+## Credits
+
+- Built with [MyGo](https://github.com/egoist/mygo).
+- NTFS parsing uses [ntfs-rs](https://github.com/nefelibetas/ntfs-rs).
+- Icons are based on [Lucide](https://lucide.dev/); see `internal/icons/LICENSE`.

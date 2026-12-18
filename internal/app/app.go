@@ -26,7 +26,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const defaultShortcut = "CmdOrCtrl+Space"
+const defaultShortcut = "Alt+Space"
 
 const (
 	designWidth, designHeight    = 960, 540
@@ -114,6 +114,8 @@ type Launcher struct {
 	blurredAt time.Time
 	// settings 是 settings.json 的内存副本，设置窗口修改后写回磁盘。
 	settings storedSettings
+	// locale 是设置页使用的语言选择："" 跟随系统，或 MyGo 规范化的语言标签。
+	locale *ui.Signal[string]
 	// settingsPane 是独立设置窗口的界面。
 	settingsPane *pages.SettingsPane
 	// settingsWindow 是设置窗口；首次打开时创建，关闭时隐藏以便复用。
@@ -135,6 +137,7 @@ func NewLauncher() *Launcher {
 	stored := loadSettings()
 	stored.HomeLayout = launcher.NormalizeHomeLayout(stored.HomeLayout)
 	homeLayout := ui.NewSignal(stored.HomeLayout)
+	locale := ui.NewSignal("")
 	if stored.IgnoreRules == nil {
 		stored.IgnoreRules = files.DefaultIgnoreRules()
 	}
@@ -205,6 +208,7 @@ func NewLauncher() *Launcher {
 		shortcutKeys:      ui.NewSignal(shortcutKeys),
 		iconScale:         1,
 		settings:          stored,
+		locale:            locale,
 		settingsMaximized: ui.NewSignal(false),
 	}
 	launcher.Apps = apps.New(
@@ -272,6 +276,8 @@ func NewLauncher() *Launcher {
 		RefreshingIcons:    refreshingIcons,
 		HomeLayout:         homeLayout,
 		SetHomeLayout:      launcher.setHomeLayout,
+		Locale:             locale,
+		SetLocale:          launcher.setLocale,
 		Minimize: func() {
 			if launcher.settingsWindow != nil {
 				launcher.settingsWindow.Minimize()
@@ -774,7 +780,11 @@ func (launcher *Launcher) Ready() {
 	launcher.bindGlobalShortcut(launcher.Shortcut)
 	// 窗口就绪后语言已经确定，这时才生成动作项；之后随语言切换重建。
 	launcher.refreshActionItems()
-	mygo.App.OnLocaleChanged(func(string) { launcher.refreshActionItems() })
+	launcher.locale.Set(mygo.App.ChosenLocale())
+	mygo.App.OnLocaleChanged(func(string) {
+		launcher.refreshActionItems()
+		launcher.locale.Set(mygo.App.ChosenLocale())
+	})
 	launcher.setUpTray()
 	// 应用列表启动时读一次，之后由定时器刷新（MyGo 没有安装/卸载事件）。
 	launcher.Apps.Load()

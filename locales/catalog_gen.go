@@ -1186,6 +1186,54 @@ func (msgs Messages) WindowClose() string {
 	return Catalog.Format(msgs.locale, "windowClose", nil)
 }
 
+// SettingsGeneral says "通用"
+// in the language the app shows.
+func SettingsGeneral() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsGeneral() })
+}
+
+// SettingsGeneral says "通用"
+// in the language of msgs.
+func (msgs Messages) SettingsGeneral() string {
+	return Catalog.Format(msgs.locale, "settingsGeneral", nil)
+}
+
+// SettingsLanguage says "语言"
+// in the language the app shows.
+func SettingsLanguage() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsLanguage() })
+}
+
+// SettingsLanguage says "语言"
+// in the language of msgs.
+func (msgs Messages) SettingsLanguage() string {
+	return Catalog.Format(msgs.locale, "settingsLanguage", nil)
+}
+
+// SettingsLanguageHint says "选择界面语言，或跟随系统语言"
+// in the language the app shows.
+func SettingsLanguageHint() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsLanguageHint() })
+}
+
+// SettingsLanguageHint says "选择界面语言，或跟随系统语言"
+// in the language of msgs.
+func (msgs Messages) SettingsLanguageHint() string {
+	return Catalog.Format(msgs.locale, "settingsLanguageHint", nil)
+}
+
+// LanguageSystem says "跟随系统"
+// in the language the app shows.
+func LanguageSystem() string {
+	return i18n.Say(func(l string) string { return In(l).LanguageSystem() })
+}
+
+// LanguageSystem says "跟随系统"
+// in the language of msgs.
+func (msgs Messages) LanguageSystem() string {
+	return Catalog.Format(msgs.locale, "languageSystem", nil)
+}
+
 // SettingsStartup says "启动"
 // in the language the app shows.
 func SettingsStartup() string {
